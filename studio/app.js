@@ -1,7 +1,7 @@
 const $=q=>document.querySelector(q),view=$('#view'),esc=s=>String(s??'').replace(/[&<>"']/g,x=>'&#'+x.charCodeAt(0)+';'),url=encodeURIComponent,icon=n=>`<i data-lucide="${n}"></i>`
 const nav={Monitor:'activity',Datasets:'library',Stems:'split',Analyzer:'scan-line',Training:'sliders-horizontal',Generate:'audio-lines',Library:'folder-open',Settings:'settings-2'}
 let ditFiles=[],selectedDit=''
-let page='Monitor',state,run='',dataset='',phase='final',rows=[],idx=0,files=[],toastId,dirty=false,chosen='',draft=null
+let page='Monitor',state,run='',dataset='',rows=[],idx=0,files=[],toastId,dirty=false,chosen='',draft=null
 function toast(s,bad=false){let t=$('#toast');t.hidden=false;t.className=bad?'bad':'';t.textContent=s;clearTimeout(toastId);toastId=setTimeout(()=>t.hidden=true,7000)}
 async function api(path,body){
  const res=await fetch('/'+path,body===undefined?{}:{method:'POST',headers:{'X-Studio':'local',...(body instanceof FormData?{}:{'Content-Type':'application/json'})},body:body instanceof FormData?body:JSON.stringify(body)})
@@ -22,21 +22,48 @@ const submit=(t,i)=>`<button class="primary" type="submit">${icon(i)}${t}</butto
 const time=s=>s>=3600?Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m':Math.floor(s/60)+'m '+Math.round(s%60)+'s'
 const meter=(t,a,v)=>`<div class="resource"><div class="between"><span class="muted">${t}</span><span>${esc(a)}</span></div><progress value="${v}" max="100"></progress></div>`
 const stat=(l,v)=>`<div><span class="muted">${l}</span><div class="stat">${v}</div></div>`
-function chart(series){
- const c=$('canvas');if(!c||!c.clientWidth)return
+function chart(id,series,unit,empty){
+ const c=$(id)
+ if(!c||!c.clientWidth)return
  const w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio,ctx=c.getContext('2d')
  c.width=w*d;c.height=h*d;ctx.scale(d,d)
- let all=series.flat(),xs=all.map(p=>p[0]),ys=all.map(p=>p[1])
- if(!all.length){ctx.fillStyle='#a3a6ae';ctx.fillText('Waiting for the first update',20,60);return}
- let min=Math.min(...ys)-.02,max=Math.max(...ys)+.02,end=Math.max(2,...xs)
- const start=Math.min(1,...xs)
- let X=x=>44+(x-start)*(w-62)/(end-start),Y=y=>12+(max-y)*(h-43)/(max-min)
- ctx.font='11px Inter';ctx.fillStyle='#a3a6ae'
- for(let i=0;i<5;i++){let y=min+(max-min)*i/4;ctx.fillText(y.toFixed(2),0,Y(y)+4);ctx.strokeStyle='#32353a';ctx.beginPath();ctx.moveTo(44,Y(y));ctx.lineTo(w-16,Y(y));ctx.stroke()}
- ctx.textAlign='center'
- for(let i=start;i<=end;i+=Math.ceil(end/(w<460?5:10)))ctx.fillText(i,X(i),h-6)
- series.forEach((s,j)=>{if(!s.length)return;ctx.beginPath();ctx.strokeStyle=ctx.fillStyle=['#ffba64','#83c0ff'][j];ctx.lineWidth=2.3;ctx.lineJoin='round';s.forEach(([x,y])=>ctx.lineTo(X(x),Y(y)));ctx.stroke();if(s.length<35)for(let [x,y] of s){ctx.beginPath();ctx.arc(X(x),Y(y),3.3,0,7);ctx.fill()}})
- c.onmousemove=e=>{let k=Math.round(start+(e.offsetX-44)*(end-start)/(w-62));c.title='Epoch '+k+'  '+series.map(s=>s.find(p=>p[0]===k)?.[1]?.toFixed(4)).filter(Boolean).join(' / ')}
+ const all=series.flatMap(x=>x.points),out=c.nextElementSibling
+ ctx.font='12px Inter, sans-serif';ctx.fillStyle='#b8bbc2'
+ if(!all.length){out.textContent=empty;return}
+ const xs=[...new Set(all.map(p=>p[0]))].sort((a,b)=>a-b),ys=all.map(p=>p[1])
+ const start=xs[0],end=Math.max(start+1,xs.at(-1)),pad=Math.max(.015,(Math.max(...ys)-Math.min(...ys))*.1)
+ const min=Math.min(...ys)-pad,max=Math.max(...ys)+pad
+ const X=x=>44+(x-start)*(w-65)/(end-start),Y=y=>11+(max-y)*(h-41)/(max-min)
+ function draw(key){
+  ctx.clearRect(0,0,w,h);ctx.fillStyle='#acaeb6';ctx.textAlign='left';ctx.lineWidth=1
+  for(let i=0;i<5;i++){
+   const y=min+(max-min)*i/4
+   ctx.fillText(y.toFixed(2),0,Y(y)+4);ctx.strokeStyle='#34363c'
+   ctx.beginPath();ctx.moveTo(44,Y(y));ctx.lineTo(w-15,Y(y));ctx.stroke()
+  }
+  ctx.textAlign='center'
+  const gap=Math.ceil(xs.length/Math.max(2,Math.floor(w/55)))
+  xs.forEach((x,i)=>{if(i%gap===0)ctx.fillText(x,X(x),h-6)})
+  ctx.strokeStyle='#777b84';ctx.setLineDash([3,5]);ctx.beginPath();ctx.moveTo(X(key),8);ctx.lineTo(X(key),h-29);ctx.stroke();ctx.setLineDash([])
+  let values=[unit+' '+key]
+  for(const {points,color,label} of series){
+   ctx.strokeStyle=ctx.fillStyle=color;ctx.lineWidth=2;ctx.lineJoin='round';ctx.beginPath()
+   for(const [x,y] of points)ctx.lineTo(X(x),Y(y))
+   ctx.stroke()
+   for(const [x,y] of points){
+    if(x===key)values.push(label+' '+y.toFixed(4))
+    if(x!==key&&points.length>25)continue
+    ctx.beginPath();ctx.arc(X(x),Y(y),x===key?4:2.6,0,Math.PI*2);ctx.fill()
+   }
+  }
+  out.textContent=values.join('  ·  ')
+ }
+ const latest=id==='#epochLoss'&&series[2]?.points.length?xs.indexOf(series[2].points.at(-1)[0]):xs.length-1
+ let index=latest
+ draw(xs[index])
+ c.onpointermove=e=>{index=xs.reduce((a,x,i)=>Math.abs(X(x)-e.offsetX)<Math.abs(X(xs[a])-e.offsetX)?i:a,0);draw(xs[index])}
+ c.onpointerleave=()=>draw(xs[index=latest])
+ c.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();index=Math.max(0,Math.min(xs.length-1,index+(e.key==='ArrowLeft'?-1:1)));draw(xs[index])}}
 }
 function monitor(){
  if(!state.jobs.length){
@@ -49,29 +76,51 @@ function monitor(){
  const refit=!!(s.config.refit&&val.length&&!s.config.dit_only)
  const fin=ev.some(e=>e.phase==='final'||e.completed==='final')||(refit&&ev.some(e=>e.completed==='train'))
  const steps=ev.filter(e=>e.step&&((e.phase==='final')===fin)),last=steps.at(-1)
- const allSongs=phase==='final'||(!val.length&&!refit&&ev.some(e=>e.held&&!e.held.length))
- const epochs=allSongs?ev.filter(e=>e.held&&!e.held.length):val
+ const first=ev.filter(e=>Array.isArray(e.held)&&Number.isFinite(e.train)&&e.epoch>0&&(!fin||e.held.length))
+ const finalEpochs=fin?ev.filter(e=>e.held?.length===0&&Number.isFinite(e.train)&&e.epoch>0):[]
  let total=last?.total||0,k=last?.step||0,p=total?100*k/total:0,active=['External run','Training'].includes(s.job.action)&&s.job.name===run,done=ev.some(e=>e.completed===(fin?'final':'train')),eta=(total-k)*steps.slice(-8).reduce((a,e)=>a+e.seconds,0)/Math.min(steps.length,8)
- let loss=epochs.map(e=>[e.epoch,e.train]),held=epochs.filter(e=>e.held.length).map(e=>[e.epoch,e.held.reduce((a,b)=>a+b)/e.held.length])
- const liveChart=allSongs===fin||(!fin&&!val.length&&allSongs)
- const partial=liveChart&&!s.config.dit_only&&last&&last.epoch>(loss.at(-1)?.[0]||0)?steps.filter(e=>e.epoch===last.epoch&&Number.isFinite(e.loss)):[]
- if(partial.length)loss.push([last.epoch,partial.reduce((sum,e)=>sum+e.loss,0)/partial.length])
+ const current=fin?finalEpochs:first
+ const partial=!s.config.dit_only&&last&&last.epoch>(current.at(-1)?.epoch||0)?steps.filter(e=>e.epoch===last.epoch&&Number.isFinite(e.loss)):[]
+ const mean=a=>a.reduce((x,y)=>x+y,0)/a.length
+ const series=[
+  {label:'Training',color:'#ffba64',points:first.map(e=>[e.epoch,e.train])},
+  {label:'Held out',color:'#83c0ff',points:val.map(e=>[e.epoch,mean(e.held)])},
+  {label:'All songs',color:'#70dfbc',points:finalEpochs.map(e=>[e.epoch,e.train])}
+ ]
+ if(partial.length)series[fin?2:0].points.push([last.epoch,mean(partial.map(e=>e.loss))])
+ const recent=steps.filter(e=>Number.isFinite(e.loss)).slice(-100)
+ const pace=recent.slice(-8).map(e=>e.seconds).filter(x=>x>0)
+ const target=fin?best||s.config.epochs:s.config.epochs
+ const perEpoch=total&&target?Math.ceil(total/target):0
+ const within=perEpoch&&k?(k-1)%perEpoch+1:0
+ const refitLabel=fin?(done?'Complete':last?'Epoch '+last.epoch+' of '+target:'Preparing'):'Pending'
+ const phases=refit||fin?`<div class="stages"><div><strong>1 · Validation</strong><span>${fin||done?first.length+' epochs complete':'Epoch '+(last?.epoch||1)}${best?' · Best epoch '+best:''}</span></div><div class="${fin?'current':''}"><strong>2 · All songs</strong><span>${refitLabel}</span></div></div>`:''
+
  let rate=last?.lr
  const rendering=active&&s.log.trim().split('\n').at(-1)?.includes(' | ')&&s.log.includes('pipeline |')
  let status=rendering?(k?'Rendering sample':'Rendering baseline'):done?'Completed':s.paused?(active?'Pause requested':'Paused'):active?(k?'Training':'Preparing'):'Idle'
  let controls=s.job.action==='Training'&&active?(s.config.dit_only?(s.paused?btn('resume','Continue DiT','play'):btn('pause','Pause DiT','pause')):btn('pause','Pause after epoch','pause')):!s.job.action&&(!done||s.paused)?btn('resume','Resume','play'):''
  const showJob=s.job.action&&!['Training','External run'].includes(s.job.action)||s.exit||s.log.includes('pipeline |')
  const logMessage=s.log.trim().split('\n').at(-1)?.slice(-200)
- $('#overview').innerHTML=queueCard(state)+`${showJob?`<section class="panel"><div class="between"><h2>${esc(s.exit?'Job failed':s.job.action==='External run'?'Rendering samples':s.job.action||'Last job')}</h2>${btn('page:Library','Open library','folder-open','compact')}</div><p class="file">${esc(logMessage)}</p></section>`:''}<section class="panel"><div class="between"><h2>${esc(run)} · ${esc(state.presets[state.config?.tokenizer||'flash-audiotok-lm'])} <span class="muted">/ ${fin?'All songs':refit||val.length?'Validation run':'Training'}</span></h2><div class="row"><span class="${active||done?'good':'muted'} dot">${status}</span>${controls}</div></div>
- <div class="stats">${stat('Epoch',(last?.epoch||0)+' <span class="muted">/ '+(fin?best||s.config.epochs:s.config.epochs)+'</span>') }${stat('Optimizer step',k+' <span class="muted">/ '+total+'</span>')}${stat(s.config.dit_only?'DiT flow loss':'Music loss',last?.loss.toFixed(4)??'—')}${stat('Time remaining',done?'Finished':active&&eta?'~'+time(eta):active?'Estimating…':'—')}</div>
+ $('#overview').innerHTML=`${showJob?`<section class="panel"><div class="between"><h2>${esc(s.exit?'Job failed':s.job.action==='External run'?'Rendering samples':s.job.action||'Last job')}</h2>${btn('page:Library','Open library','folder-open','compact')}</div><p class="file">${esc(logMessage)}</p></section>`:''}<section class="panel"><div class="between"><h2>${esc(run)} · ${esc(state.presets[state.config?.tokenizer||'flash-audiotok-lm'])} <span class="muted">/ ${fin?'All songs':refit||val.length?'Validation run':'Training'}</span></h2><div class="row"><span class="${active||done?'good':'muted'} dot">${status}</span>${controls}</div></div>
+ ${phases}<div class="stats">${stat('Epoch',(last?.epoch??'—')+' <span class="muted">/ '+(fin?best||s.config.epochs:s.config.epochs)+'</span>') }${stat('Optimizer step',k+' <span class="muted">/ '+(total||'—')+'</span>')}${stat(s.config.dit_only?'DiT flow loss':'Music loss',last?.loss.toFixed(4)??'—')}${stat('Time left in phase',done?'Finished':active&&total&&k>=total?'Finishing':active&&eta?'~'+time(eta):active?'Estimating…':'—')}</div>
  <progress value="${done?100:p}" max="100"></progress><div class="between muted"><span>${s.tracks} tracks · Rank ${s.config.rank} · ${s.config.dit_only?'FP32':'FP16'}</span><span>${done&&p<100?'Early stop · ':''}${p.toFixed(1)}% of scheduled steps</span></div></section>
- <div class="grid"><section class="panel"><div class="between"><h2>${icon('chart-no-axes-combined')}Loss by epoch</h2><div class="tabs">${btn('valid','Validation','',allSongs?'':'active')}${btn('final','All songs','',allSongs?'active':'')}</div></div>
- <div class="legend row"><span><i></i>Training</span>${held.length?'<span><i style="background:var(--cool)"></i>Held out</span>':''}<span>${best?'Best validation · epoch '+best:''}</span></div>
- <canvas aria-label="Average loss per epoch including live estimates"></canvas><div class="between muted"><span>Epoch</span><span>${loss.length?(partial.length?'Live mean · ':'Latest mean · ')+loss.at(-1)[1].toFixed(4):allSongs&&!fin&&val.length?'Waiting for refit':'Waiting for data'}</span></div></section>
- <section class="panel"><h2>${icon('cpu')}Hardware</h2><p>${esc(g.name||'GPU unavailable')}</p>${g.total?meter('GPU usage',g.util+'%',g.util)+meter('Video memory',(g.used/1024).toFixed(1)+' / '+g.total/1024+' GiB',100*g.used/g.total)+meter('System RAM',s.ram+'%',s.ram)+line('Temperature',g.temp+' °C')+line('Power draw',Math.round(g.power)+' W'):''}${line('Free disk space',s.free+' GiB')}</section></div>
- <div class="grid"><section class="panel"><div class="between"><h2>Recent updates</h2><span class="muted">Newest first</span></div>${steps.slice(-5).reverse().map(e=>line('Step '+e.step+' · '+(e.time?new Date(e.time*1000).toLocaleTimeString():'Epoch '+e.epoch),e.loss.toFixed(4)+' loss · '+(Number.isFinite(e.seconds)&&e.seconds>0?e.seconds.toFixed(1)+'s':'—'))).join('')}</section>
+ <div class="charts">
+ <section class="panel"><div class="between"><h2>Loss by step</h2><span class="muted">${pace.length?mean(pace).toFixed(1)+' s/step':'Waiting for timing'}</span></div>
+ <div class="legend row">${fin?'All songs':val.length?'Validation run':'Training'} · ${!s.config.dit_only&&perEpoch?'Step '+within+' of '+perEpoch+' in this epoch':'Latest '+recent.length+' readings'}</div>
+ <canvas id="stepLoss" tabindex="0" aria-label="Recent step loss. Use arrow keys to inspect."></canvas><div class="readout">Waiting for the first step</div></section>
+ <section class="panel"><div class="between"><h2>Loss by epoch</h2><span class="muted">${partial.length?'Live mean · epoch '+last.epoch:'Completed epochs'}</span></div>
+ <div class="legend row">${series.filter(x=>x.points.length).map(x=>`<span><i style="background:${x.color}"></i>${x.label}</span>`).join('')}</div>
+ <canvas id="epochLoss" tabindex="0" aria-label="Epoch loss across phases. Use arrow keys to compare."></canvas><div class="readout">Waiting for the first epoch</div></section>
+ </div>
+ <div class="detailsGrid">
+ <section class="panel"><h2>${icon('cpu')}Hardware</h2><p>${esc(g.name||'GPU unavailable')}</p>${g.total?meter('GPU usage',g.util+'%',g.util)+meter('Video memory',(g.used/1024).toFixed(1)+' / '+g.total/1024+' GiB',100*g.used/g.total)+meter('System RAM',s.ram+'%',s.ram)+line('Temperature',g.temp+' °C')+line('Power draw',Math.round(g.power)+' W'):''}${line('Free disk space',s.free+' GiB')}</section>
+ <section class="panel"><div class="between"><h2>Recent updates</h2><span class="muted">Newest first</span></div>${steps.slice(-5).reverse().map(e=>line('Step '+e.step+' · '+(e.time?new Date(e.time*1000).toLocaleTimeString():'Epoch '+e.epoch),e.loss.toFixed(4)+' loss · '+(Number.isFinite(e.seconds)&&e.seconds>0?e.seconds.toFixed(1)+'s':'—'))).join('')}</section>
  <section class="panel"><h2>Run settings</h2>${(s.config.dit_only?line('Target','DiT'):line('Trigger',s.config.trigger||'—'))+line('Learning rate',rate?.toExponential(3)||s.config.lr)+(s.config.dit_only?line('Excerpt',s.config.dit_window+' s')+line('Merge strength',s.config.dit_scale):line('Accumulation',s.config.accum||2)+line('Sequence limit',s.config.limit)+line('Gradient norm',last?.norm?.toFixed(4)||'—'))+line('Gradient checkpointing',s.config.checkpointing==='auto'?'Adaptive · '+s.config.margin+' GiB margin':'Full')+(last?.kept!=null?line('Layers kept',Array.isArray(last.kept)?last.kept.map(x=>x[1]).join(' / ')||'—':last.kept):'')+line('Peak allocated',last?.peak!=null?last.peak.toFixed(2)+' GiB':'—')}</section></div>`
- chart([loss,held]);icons()
+ $('#overview').insertAdjacentHTML('beforeend',queueCard(state))
+ chart('#stepLoss',[{label:'Loss',color:fin?'#70dfbc':'#ffba64',points:recent.map(e=>[e.step,e.loss])}],'Step','Preparing training data…')
+ chart('#epochLoss',series,'Epoch','Waiting for loss data…')
+ icons()
 }
 
 
@@ -174,11 +223,11 @@ async function refresh(){
  if(!s.datasets.includes(reviewSet))reviewSet=dataset
  if(page==='Training')$('#train')?.updatePlan?.()
  if(!old||next!==requested){
-   phase=s.events.some(e=>e.phase==='final')?'final':'train'
+
    if(page==='Monitor'){await show('Monitor');return}
  }
  if($('#run')&&JSON.stringify(old.jobs)!==JSON.stringify(s.jobs))$('#run').innerHTML=opt(s.jobs,run)
- if(page==='Monitor'&&s.events.some(e=>e.phase==='final')&&!old?.events.some(e=>e.phase==='final'))phase='final';if(page==='Stems'&&old.stem_progress?.length&&!s.stem_progress?.length){await show('Stems');toast('Stem list refreshed')}if(old.job.action&&!s.job.action){toast(s.exit?'Job failed. See the monitor log.':'Job finished',!!s.exit);if(!dirty&&['Settings','Library','Datasets','Stems'].includes(page))await show(page)}
+ if(page==='Stems'&&old.stem_progress?.length&&!s.stem_progress?.length){await show('Stems');toast('Stem list refreshed')}if(old.job.action&&!s.job.action){toast(s.exit?'Job failed. See the monitor log.':'Job finished',!!s.exit);if(!dirty&&['Settings','Library','Datasets','Stems'].includes(page))await show(page)}
  chromeUI();if(page==='Monitor')monitor()
 }
 async function tick(){try{await refresh()}catch(e){$('#connection').textContent='Disconnected · Retrying';console.error(e)}finally{setTimeout(tick,1000*Number(localStorage.interval||10))}}
@@ -201,7 +250,6 @@ document.onclick=async e=>{
  if(a==='new')$('#create').hidden=!$('#create').hidden
  if(a==='song'){if(dirty&&!confirm('Discard unsaved edits?'))return;idx=+v;dirty=false;list();editor()}
  if(a==='settings')return show('Settings')
- if(a==='valid'||a==='final'){phase=a==='valid'?'train':'final';monitor()}
  if(a==='pause'||a==='resume'){await api('control?n='+url(run)+'&action='+a,{});await refresh()}
  if(a==='ditUse'){selectedDit=ditFiles[+v].name;draft=null;return show('Generate')}
  if(a==='use'||a==='reuse'){draft=a==='reuse'?files[v].settings:null;chosen=a==='use'?files[v].id:files.find(f=>f.id.endsWith('/'+draft?.adapter?.name+'.safetensors'))?.id||'base';return show('Generate')}
@@ -222,7 +270,7 @@ document.onchange=async e=>{
  $('#insertTrigger').hidden=!tr
  }
  if(t.name==='method')$('[name=overlap]').disabled=t.value==='demucs'
- if(t.id==='run'){run=t.value;state=await api('status?n='+url(run));phase=state.events.some(e=>e.phase==='final')?'final':'train';await show('Monitor')}
+ if(t.id==='run'){run=t.value;state=await api('status?n='+url(run));await show('Monitor')}
  if(t.id==='dataset'){if(dirty&&!confirm('Discard unsaved edits?')){t.value=dataset;return}dataset=t.value;idx=0;dirty=false;await datasets()}
  if(t.name==='interval')localStorage.interval=t.value
  if(t.name==='instrumental')syncLyrics()
