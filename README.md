@@ -1,0 +1,49 @@
+# Flash LoRA Studio
+
+A local Windows workbench for training **ACE Music v1 Flash** LoRAs. Prepare your tracks, compare training runs, and audition the resulting adapters in one browser window.
+
+![Training controls and job preview](docs/training.png)
+
+## What can I train?
+
+| Target | What it changes |
+| --- | --- |
+| LM | How prompts and lyrics translate into audio tokens |
+| DiT | How audio tokens become sound |
+| Both | Two separate adapters, trained in sequence for each tokenizer |
+
+Pick HoppouAI LM, HoppouAI v1, Wannabe V3, or compare several. Set rank, learning rate, checkpointing and validation separately. Save a preset, preview the queue, and monitor progress. For LM runs you can schedule samples with custom lyrics and a base comparison.
+
+## Install on Windows
+
+Test machine — Windows 11, RTX 2080 Ti (11 GB), 32 GB RAM. Allow **50 GB free** to start, plus room for your music, checkpoints and optional downloads. Each merged DiT can take another 6 GB. The installer uses CUDA 12.6 wheels. Other GPU architectures are unverified.
+
+1. Install a recent NVIDIA driver, [Git for Windows](https://git-scm.com/download/win) and [uv](https://docs.astral.sh/uv/getting-started/installation/). Open a fresh terminal.
+2. Run `git clone https://github.com/ThuGie/Flash-LoRA-Studio.git` in a short, writable folder.
+3. Double-click **Setup.bat**. It installs isolated Python environments, downloads the engine, weights and tokenizers, and checks CUDA. Wait for **Ready**. If interrupted, rerun setup.
+4. Double-click **Flash_Studio.bat** and open [localhost](http://127.0.0.1:7867/). Keep the console open. Use the app locally only.
+
+## Your first run
+
+1. In **Datasets**, import audio you have permission to use. Check each caption and lyric, using `[Instrumental]` for tracks without vocals. Set aside a validation track if possible. Keep at least one training track.
+2. In **Training**, start with one tokenizer and a short LM run. Choose a distinctive trigger and include it when generating.
+3. With the GPU idle, run the **benchmark**. It times real training steps with full and adaptive gradient checkpointing. Apply the recommendation to your matching configuration. It checks speed and loss consistency. It cannot predict vocal quality or pick a learning rate.
+4. Review the job list before submitting. Follow **Monitor** and find your outputs in **Library**. Keep the same seed and lyrics when comparing adapters.
+
+![Dataset editor](docs/dataset.png)
+
+![Reviewing the training queue](docs/queue.png)
+
+## Optional tools
+
+- **Settings** downloads the automatic captioner separately.
+- **Optional_Audio.bat** installs stem separation and analysis tools.
+- **Optional_Scores.bat** adds score extraction. SheetSage2-Refined weights are for **non-commercial use only**.
+
+Restart Studio after installing extras. Local datasets live in `studio/library`, runs in `projects`, and diagnostics in `logs`. Back these up before moving your installation.
+
+## Credits and terms
+
+Uses a modified backend from [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer) at `5c7dc1c9bd11bce4d24e563d6e7f182fdd4453db`. See its [Apache license](trainer-v4/LICENSE) and [original notices](trainer-v4/NOTICE). The upstream React frontend is not bundled. UI assets include [Inter](licenses/Inter.txt) and [Lucide](licenses/Lucide.txt).
+
+Review the [ACE Music v1 Flash model terms](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash) before downloading, training or distributing derivatives. Models and optional components have separate terms. No weights or recordings are bundled.

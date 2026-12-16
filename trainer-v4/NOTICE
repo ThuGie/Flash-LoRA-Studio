@@ -1,0 +1,60 @@
+Lucere AFV1 Trainer
+Copyright 2026 Lucere
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It works with ACE Music v1 Flash (https://acemusic.ai), which is not included.
+ACE Music v1 Flash is licensed under the ACE Music v1 Flash Community License
+Agreement, Copyright © 2026 TimeDomain, Inc. All Rights Reserved. Models built
+with this program are Model Derivatives under that agreement.
+
+backend/flash_lm.py rebuilds the looped language-model runtime and the prompt
+format of the ACE Music v1 Flash source code, which its authors license under
+the Apache License, Version 2.0. backend/flash_dit.py rebuilds the DiT of the
+same source code (its towers, its forward pass and the format of its text
+conditions), under the same licence.
+
+The LoRA file layout and the training recipe follow the
+ACE-Music-v1-Flash-LM-HoppouAI-LoRA release by HoppouAI.
+
+The audio tokenizers the program downloads on request are Flash Audio
+Tokenizer v1 by HoppouAI (HoppouAI/ACE-Music-v1-Flash-Audio-Tokenizer on
+Hugging Face) and WannabeTokenizer V3 by ManyOtherFunctions
+(ManyOtherFunctions/Yue2-WannabeTokenizer), whose reading code both run on,
+and Flash LM Audio Tokenizer by HoppouAI
+(HoppouAI/ACE-Music-v1-Flash-LM-Audio-Tokenizer), a LoRA and a projector for
+the language model of ACE Music v1 Flash; backend/lm_tokenizer.py follows its
+flash_tokenize.py. They are not included and are subject to their own terms.
+
+The audio encoder the program downloads on request, to train the DiT and for
+the last of those tokenizers, is
+AceSpecEncoder V2 by romananderson (romananderson/ACE-Music-V1-Flash-utils on
+Hugging Face), released under the Apache License, Version 2.0. It is not
+included.
+
+The captioner the program downloads on request (Windows) is the ACE-Step
+Captioner by the ACE-Step team, released under the MIT License, a fine-tune of
+Qwen2.5-Omni-7B by the Qwen team (Apache License, Version 2.0), in the GGUF
+conversion by Gabriel Arévalo (dernet/acestep-captioner-GGUF on Hugging Face,
+MIT License). It is run by llama.cpp, Copyright (c) 2023-2026 The ggml authors,
+MIT License, from the official release b10796, with an audio library built from
+it and the three patches of koda-dernet/acestep-captioner by Gabriel Arévalo
+(MIT License), published in this repository's releases. None of these is
+included.
+
+The transcriber the program downloads on request (Windows) is the ACE-Step
+Transcriber by the ACE-Step team, released under the MIT License, also a
+fine-tune of Qwen2.5-Omni-7B by the Qwen team (Apache License, Version 2.0), in
+our GGUF conversion (Esty/acestep-transcriber-GGUF on Hugging Face, MIT
+License), made with llama.cpp. It is not included.
+
+The score writer the program downloads only when asked is SheetSage2-Refined by
+anime-song (anime-song/SheetSage2-Refined on GitHub and Hugging Face): its code
+is released under the MIT License, its weights under CC BY-NC 4.0, for
+non-commercial use only. It is a fine-tune of SheetSage2 and contains
+MERT-v2-FullSong, both by m-a-p. backend/score_text.py turns what it hears into
+the ABC layout of ACE Music v1 Flash. It is not included.
+
+frontend/dist contains React, React DOM and Scheduler, Copyright (c) Meta
+Platforms, Inc. and affiliates, under the MIT License (see
+THIRD_PARTY_NOTICES.md).
