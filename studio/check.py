@@ -49,6 +49,16 @@ with tempfile.TemporaryDirectory(dir=s.R/'logs') as tmp:
     d.target='dit'
     d.dit_encoder='ms2'
     flags=s.components.ready()
+    song=s.Render(caption='Folk',lyrics='Example',duration=30,scale=1,seed=1,sampler='midpoint',
+                  steps=24,cfg_scale=2,temperature=1,top_k=50,top_p=.9,penalty=1,window=50,abc=False)
+    assert song.lm_base=='flash'
+    for key in s.components.king.PINS:
+        song.lm_base=key
+        for installed,reason in [(False,'Settings'),(True,'ABC')]:
+            song.abc=installed
+            with patch.object(s,'active',return_value=False),patch.object(s.components,'ready',return_value={key:installed}):
+                try:s.render(song);raise RuntimeError('Invalid King request accepted')
+                except HTTPException as e:assert reason in e.detail
     with patch.object(s.components,'ready',return_value=dict(flags,ms2=False)):
         try:s.training_plan(d);raise RuntimeError('MS2 allowed before install')
         except HTTPException as e:assert 'MS2' in e.detail

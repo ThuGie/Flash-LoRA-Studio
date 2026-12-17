@@ -456,6 +456,7 @@ def filter_song(id:str,strength:float):
         return start('Filtering',str(strength),str(p))
 
 class Render(BaseModel):
+    lm_base:str=Field(default='flash',pattern='^(flash|king-balance|king-diverse)$')
     hissyfilter:float=0
     dit:str=''
     adapter:str=''
@@ -481,6 +482,8 @@ class Render(BaseModel):
 def render(d:Render):
     with lock:
         idle()
+        check(d.lm_base=='flash' or components.ready().get(d.lm_base),'Install the selected King model in Settings first.')
+        check(d.lm_base=='flash' or not d.abc,'King models require ABC off.')
         if d.dit:check((J/name(d.dit)/'merged/ready.json').is_file(),'Merged DiT unavailable')
         check(not d.adapter or (d.adapter in files() and d.adapter.endswith('.safetensors')),'Unknown adapter')
         check(len(d.lyrics)+len(d.caption)<4000,'Shorten caption or lyrics')

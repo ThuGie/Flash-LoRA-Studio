@@ -12,6 +12,12 @@ if dit:
     assert Path(dit).name==dit and dit not in ('.','..')
     models=Path('projects')/dit/'merged'
     assert (models/'ready.json').is_file()
+lm_base=req.pop('lm_base','flash')
+if lm_base!='flash':
+    import king
+    model_view=king.assemble(lm_base,models)
+    models=Path(model_view.name)
+    print('Using',lm_base,flush=True)
 adapter=req.pop('adapter')
 scale=req.pop('scale')
 info=lora.configure(Path(adapter).resolve() if adapter and scale else None,scale,'flash')
@@ -32,6 +38,6 @@ generate.validate_options=validated
 sys.argv=['generate','--models',str(models.resolve()),'--backend','pytorch','--lm-backend','transformers','--staged','--lm-device','cuda','--audio-device','cuda','--whole-song','--caption',opts['caption'],'--out',str(folder)]
 generate.main()
 for wav in set(folder.glob('*/music.wav'))-before:
-    (wav.parent/'settings.json').write_text(json.dumps(dict(label=label,dit=dit,options=opts,adapter=info,backend='pytorch',lm_backend='transformers',lm_dtype='float16',staged=True),indent=2,ensure_ascii=False,default=str),'utf8')
+    (wav.parent/'settings.json').write_text(json.dumps(dict(label=label,lm_base=lm_base,dit=dit,options=opts,adapter=info,backend='pytorch',lm_backend='transformers',lm_dtype='float16',staged=True),indent=2,ensure_ascii=False,default=str),'utf8')
 
     if scheduled:request.with_suffix('.done').write_text(str(wav.resolve()),'utf8')
