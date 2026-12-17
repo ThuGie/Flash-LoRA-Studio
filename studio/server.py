@@ -187,6 +187,7 @@ class Train(BaseModel):
     add_dit:bool=False
     dit_epochs:int=Field(default=4,ge=1,le=40)
     dit_rank:int=Field(default=16,ge=1,le=64)
+    dit_encoder:str=Field(default='acespec',pattern='^(acespec|ms2)$')
     dit_window:float=Field(default=12.8,ge=4,le=40)
     dit_lr:float=Field(default=.0001,gt=0,le=.01)
     dit_scale:float=Field(default=1,ge=.01,le=2)
@@ -237,7 +238,8 @@ def training_plan(d):
     check(all(paths.tokenizer_ready(k) for k in keys),'Selected tokenizer missing. Run Setup.bat.')
     check(not lm or opt['lm'],'Missing Flash LM. Run Setup.bat.')
     check(not dit or opt['dit'],'Missing Flash DiT. Run Setup.bat.')
-    check(not (dit or 'flash-audiotok-lm' in keys) or opt['encoder'],'Missing audio encoder. Run Setup.bat.')
+    check(not dit or d.dit_encoder!='ms2' or components.ready()['ms2'],'Install MS2 in Settings first.')
+    check(not ((dit and d.dit_encoder=='acespec') or 'flash-audiotok-lm' in keys) or opt['encoder'],'Missing audio encoder. Run Setup.bat.')
     check(not lm or not d.score_share or opt['scores'],'Install score extraction in Settings first.')
     check(len(d.name)<=43 and name(d.name),'Choose a unique run name up to 43 characters')
     if d.target or d.score_share or dit:d.v4=True
@@ -415,7 +417,7 @@ def status(n:str=''):
     return dict(components=components.ready(),selected=n,dit_models=[p.parent.parent.name for p in J.glob('*/merged/ready.json')],queue=queue_state(),presets=PRESETS,stem_progress=stem_progress,job=running,last=current,exit=proc.poll() if proc else None,paused=(w/'pause').exists() or (w/'dit/pause').exists(),gpu=gpu,ram=psutil.virtual_memory().percent,free=round(shutil.disk_usage(R).free/2**30,1),jobs=jobs(),config=cfg,datasets=[p.parent.name for p in D.glob('*/tracks.json')],tracks=len(read(tracksfile)) if n else 0,events=rows[-5000:],captioner=captioner.installed(),download=round(100*captioner.fetched_bytes()/captioner.total_bytes()),log=tail(R/'logs'/('analyzer.txt' if running.get('action')=='Analyzing' and proc is None else 'run.txt' if running.get('action')=='External run' or (not current and w==R) else 'studio.txt')))
 @app.get('/files')
 def inventory():
-    return [dict(tokenizer=PRESETS.get(read(J/k.split('/')[1]/'configs/training.json').get('tokenizer','flash-audiotok-lm'),'Other') if k.startswith('projects/') else 'HoppouAI LM',trigger=read(J/k.split('/')[1]/'configs/training.json').get('trigger','') if k.startswith('projects/') else '',id=k,size=p.stat().st_size,date=p.stat().st_mtime,settings=read(p.parent/'settings.json') if p.suffix=='.wav' and (p.parent/'settings.json').exists() else None) for k,p in files().items()]
+    return [dict(tokenizer=PRESETS.get(read(J/k.split('/')[1]/'configs/training.json').get('tokenizer','flash-audiotok-lm'),'Other') if k.startswith('projects/') else 'HoppouAI LM',trigger=read(J/k.split('/')[1]/'configs/training.json').get('trigger','') if k.startswith('projects/') else '',filtered=filtered(p) if p.name=='music.wav' else [],id=k,size=p.stat().st_size,date=p.stat().st_mtime,settings=read(p.parent/'settings.json') if p.suffix=='.wav' and (p.parent/'settings.json').exists() else None) for k,p in files().items()]
 @app.get('/adapters')
 def adapters():
     out=[]
@@ -430,7 +432,27 @@ def adapters():
 def dit_file(id:str):
     check(any(x['id']==id for x in adapters()),'Unknown DiT')
     return FileResponse(R/id,filename=Path(id).name)
+def filtered(p):
+    return [v for v in (0.5,1.0,1.5) if p.with_name(f'hissy-{v}.wav').is_file()]
+
+@app.get('/filtered')
+def filtered_file(id:str,strength:float):
+    p=files().get(id)
+    check(p and p.name=='music.wav' and strength in filtered(p),'Filtered audio unavailable')
+    return FileResponse(p.with_name(f'hissy-{strength}.wav'))
+
+@app.post('/filter')
+def filter_song(id:str,strength:float):
+    with lock:
+        p=files().get(id)
+        check(p and p.name=='music.wav' and strength in (0.5,1.,1.5),'Choose a generated WAV and a supported strength.')
+        check(components.ready()['hissyfilter'],'Install Hissyfilter in Settings first.')
+        check(strength not in filtered(p),'This version is already in Library.')
+        check(not queue_state().get('running'),'Wait for queue to finish.')
+        return start('Filtering',str(strength),str(p))
+
 class Render(BaseModel):
+    hissyfilter:float=0
     dit:str=''
     adapter:str=''
     scale:float=Field(ge=0,le=2)
@@ -458,6 +480,8 @@ def render(d:Render):
         if d.dit:check((J/name(d.dit)/'merged/ready.json').is_file(),'Merged DiT unavailable')
         check(not d.adapter or (d.adapter in files() and d.adapter.endswith('.safetensors')),'Unknown adapter')
         check(len(d.lyrics)+len(d.caption)<4000,'Shorten caption or lyrics')
+        check(d.hissyfilter in (0,.5,1.,1.5),'Unsupported strength')
+        check(not d.hissyfilter or components.ready()['hissyfilter'],'Install Hissyfilter in Settings first.')
         p=R/'logs'/('request-'+uuid.uuid4().hex+'.json')
         save(p,d.model_dump())
         return start('Generating',Path(d.adapter).stem or 'Base model',p)

@@ -44,6 +44,28 @@ with tempfile.TemporaryDirectory(dir=s.R/'logs') as tmp:
     assert s.read(s.J/'Pilot-DiT/configs/training.json')['rank']==16
     assert s.read(s.J/'Pilot/configs/training.json')['rank']==64
     assert s.read(s.J/'Pilot/configs/training.json')['score_share']==d.score_share
+    from unittest.mock import patch
+    d.name='EncoderCheck'
+    d.target='dit'
+    d.dit_encoder='ms2'
+    flags=s.components.ready()
+    with patch.object(s.components,'ready',return_value=dict(flags,ms2=False)):
+        try:s.training_plan(d);raise RuntimeError('MS2 allowed before install')
+        except HTTPException as e:assert 'MS2' in e.detail
+    with patch.object(s.components,'ready',return_value=dict(flags,ms2=True)):
+        assert s.training_plan(d)[0][0][0]['dit_encoder']=='ms2'
+    d.dit_encoder='acespec'
+    clip=Path(tmp)/'music.wav'
+    clip.touch()
+    with patch.object(s,'files',return_value={'clip':clip}),patch.object(s.components,'ready',return_value=dict(flags,hissyfilter=True)):
+        for path,level in [('clip',2.0),('../unknown',1.0)]:
+            try:s.filter_song(path,level);raise RuntimeError('Invalid filter request')
+            except HTTPException:pass
+        assert s.filter_song('clip',.5)==('Filtering','0.5',str(clip))
+        clip.with_name('hissy-0.5.wav').touch()
+        assert s.filtered(clip)==[.5]
+        try:s.filter_song('clip',.5);raise RuntimeError('Overwrite allowed')
+        except HTTPException:pass
     d.name='Isolated'
     d.target='dit'
     d.add_dit=False

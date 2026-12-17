@@ -51,6 +51,25 @@ def song_latent(encoder, path):
     return z.astype(np.float16)
 
 
+def ms2_latent(encoder,path,revision):
+    import torch
+    p=Path(path)
+    st=p.stat()
+    key=f'{p.resolve()}|{st.st_size}|{st.st_mtime_ns}|{revision}|{torch.cuda.get_device_capability()[0]>=8}'
+    f=LATENT_CACHE/'ms2'/(hashlib.sha256(key.encode()).hexdigest()+'.npy')
+    if f.is_file():return np.load(f,allow_pickle=False)
+    wave=load_audio(p)
+    wave=wave[:2] if wave.shape[0]>=2 else wave.repeat(2,1)
+    z=encoder.encode(wave.to('cuda')).cpu().numpy().astype(np.float16)
+    if z.shape!=((wave.shape[1]+1919)//1920,128) or not np.isfinite(z).all():
+        raise ValueError('MS2 returned invalid latents')
+    f.parent.mkdir(parents=True,exist_ok=True)
+    tmp=f.with_suffix(f'.{os.getpid()}.part.npy')
+    np.save(tmp,z)
+    os.replace(tmp,f)
+    return z
+
+
 def aligned(z, codes, head):
     """The stretch of a song's latent that goes with its tokens.
 

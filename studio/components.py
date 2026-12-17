@@ -2,7 +2,8 @@
 from pathlib import Path
 import hashlib, json, os, subprocess, sys, urllib.request
 ROOT=Path(__file__).resolve().parents[1]
-TOOLS={'stems':1,'analysis':2.3,'scores':3}
+import flash_tools
+TOOLS={'ms2':.17,'hissyfilter':.001,'stems':1,'analysis':2.3,'scores':3}
 STEM='models/roformer/model_bs_roformer_ep_317_sdr_12.9755'
 DEMUCS='models/demucs/torchaudio/models/hdemucs_high_trained.pt'
 MMS='models/analysis/checkpoints/model.pt'
@@ -20,7 +21,7 @@ def ready():
         pins=json.loads((SCORE/'installed.json').read_text('utf8'))
         scores=bool(pins) and matches(SCORE/'model/sheetsage2/model.safetensors',2708194940) and all((SCORE/key).is_file() for key in pins)
     except (OSError,ValueError):scores=False
-    return dict(stems=stems,analysis=analysis,scores=scores)
+    return dict(stems=stems,analysis=analysis,scores=scores,**{k:flash_tools.installed(k) for k in flash_tools.PINS})
 
 def fetch(name,path,url,digest):
     p=ROOT/path
@@ -44,7 +45,9 @@ def fetch(name,path,url,digest):
 def install(key):
     if key not in TOOLS:raise ValueError('Unknown component')
     os.chdir(ROOT)
-    if key=='scores':
+    if key in flash_tools.PINS:
+        flash_tools.download(key,fetch)
+    elif key=='scores':
         sys.path.insert(0,str(ROOT/'trainer-v4'))
         from backend import scores
         print('Downloading and checking SheetSage2',flush=True)

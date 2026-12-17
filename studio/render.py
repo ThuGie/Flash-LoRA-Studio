@@ -5,6 +5,7 @@ os.environ.setdefault('ACEMUSIC_AUDIO_VRAM_GIB','8.5')
 os.environ.update(ACEMUSIC_LOW_VRAM='1',ACEMUSIC_ENCODER_BITS='0')
 from acemusic import generate,lora
 req=json.loads(Path(sys.argv[1]).read_text('utf8'))
+req.pop('hissyfilter',None)
 dit=req.pop('dit','')
 models=Path('models')
 if dit:

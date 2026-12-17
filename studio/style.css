@@ -47,3 +47,4 @@
 @media(max-width:960px){.detailsGrid,.charts{grid-template-columns:1fr}}
 @media(max-width:530px){.stages{gap:10px}.stages>div{display:block}.stages span{display:block;margin-top:5px}}
 .extra{padding:18px 0;border-top:1px solid var(--border)}.extra:last-child{padding-bottom:0}.extra p{margin:8px 0 12px}.extra .file{overflow-wrap:anywhere}
+.versions button[aria-pressed=true]{color:var(--key);border-color:var(--key)}.audition{gap:12px}.audition .row{align-items:end;gap:8px}.audition audio{min-width:0;width:100%}

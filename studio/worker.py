@@ -47,5 +47,12 @@ elif action=='Training':
                 execute('.venv','scripts/v4_scores.py',str(w))
                 (scores/'snapshot.done').touch()
         training(w,execute)
-elif action=='Generating':execute('.infer','studio/render.py',str(w))
+elif action=='Filtering':
+    execute('.venv','studio/flash_tools.py',str(w),str(w.with_name('hissy-'+n+'.wav')),n)
+elif action=='Generating':
+    execute('.infer','studio/render.py',str(w))
+    strength=read(w).get('hissyfilter',0)
+    if strength:
+        src=next((R/'output/samples'/('studio-'+w.stem[-10:])).glob('*/music.wav'))
+        execute('.venv','studio/flash_tools.py',str(src),str(src.with_name(f'hissy-{strength}.wav')),str(strength))
 print('Finished',action,n)

@@ -38,6 +38,11 @@ Test machine — Windows 11, RTX 2080 Ti (11 GB), 32 GB RAM. Allow **50 GB free*
 
 Open **Settings** in Studio and choose the tools you want. Downloads run one at a time while the training queue is idle. No extra scripts or restart are needed.
 
+- **[MS2](https://huggingface.co/mcnameface/ACE-Music-v1-Flash-MS2-Latent-Encoder)** (164 MB) is an alternative to AceSpec V2. In **Training**, select DiT or Both, then choose the latent encoder. Each encoder has a separate cache. Existing adapters stay unchanged.
+- **[Hissyfilter](https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter)** (1 MB) is off by default. In **Generate**, choose a strength to save a second WAV. In **Library**, create versions from the original 48 kHz stereo WAV and switch between them at the same playback position. Try 0.5× for a gentle correction or 1.0× to start. 1.5× is stronger.
+
+Both downloads are for research and learning under the [ACE Music](https://acemusic.ai) v1 Flash community terms. Studio verifies the pinned files and uses FP32 on older NVIDIA cards without native BF16 support.
+
 - **Stem separation** downloads BS-RoFormer and HDemucs (about 1 GB).
 - **Vocal analysis** adds lyric alignment and voice grouping (about 1.3 GB plus stems).
 - **Score extraction** adds SheetSage2-Refined (about 3 GB). Its weights are for **non-commercial use only**.
