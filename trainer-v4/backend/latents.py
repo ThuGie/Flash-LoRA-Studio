@@ -23,20 +23,20 @@ def load_encoder(device='cuda'):
     return module.AceSpecEncoderV2.from_pretrained(str(ENCODER['folder'] / ENCODER['weights']), device=device)
 
 
-def _cache_file(path):
+def _cache_file(path,revision=None):
     p = Path(path); st = p.stat()
-    key = f"{p.resolve()}|{st.st_size}|{int(st.st_mtime)}|{ENCODER['revision']}"
+    key = f"{p.resolve()}|{st.st_size}|{int(st.st_mtime)}|{revision or ENCODER['revision']}"
     return LATENT_CACHE / (hashlib.sha1(key.encode('utf-8')).hexdigest() + '.npy')
 
 
-def cached(path):
-    f = _cache_file(path)
+def cached(path,revision=None):
+    f = _cache_file(path,revision)
     return f if f.is_file() else None
 
 
-def song_latent(encoder, path):
+def song_latent(encoder, path,revision=None):
     """The latent of a whole song, [frames, 128], float16 on disk. Cached per file."""
-    f = _cache_file(path)
+    f = _cache_file(path,revision)
     if f.is_file():
         return np.load(f)
     wave = load_audio(path)

@@ -64,10 +64,34 @@ with tempfile.TemporaryDirectory(dir=s.R/'logs') as tmp:
         except HTTPException as e:assert 'MS2' in e.detail
     with patch.object(s.components,'ready',return_value=dict(flags,ms2=True)):
         assert s.training_plan(d)[0][0][0]['dit_encoder']=='ms2'
+    d.dit_encoder='luni'
+    with patch.object(s.components,'ready',return_value=dict(flags,luni=False)):
+        try:s.training_plan(d);raise RuntimeError('Luni allowed before install')
+        except HTTPException as e:assert 'Luni' in e.detail
+    with patch.object(s.components,'ready',return_value=dict(flags,luni=True,lvw=True)),patch.object(s,'active',return_value=False):
+        assert s.training_plan(d)[0][0][0]['dit_encoder']=='luni'
+        song.lm_base='flash'
+        song.dit='@lvw'
+        try:s.render(song);raise RuntimeError('Wrong LvW sampler accepted')
+        except HTTPException as e:assert 'Euler' in e.detail
     d.dit_encoder='acespec'
     clip=Path(tmp)/'music.wav'
     clip.touch()
     with patch.object(s,'files',return_value={'clip':clip}),patch.object(s.components,'ready',return_value=dict(flags,hissyfilter=True)):
+        assert not song.save_mp3 and not song.song_title
+        s.save(clip.with_name('settings.json'),dict(options=dict(seed=42)))
+        s.rename_song(s.RenameSong(id='clip',song_title='  Lake / River  '))
+        assert s.audio_name(clip)=='Lake _ River'
+        assert s.read(clip.with_name('settings.json'))['options']['seed']==42
+        clip.with_suffix('.mp3').touch()
+        assert s.mp3_file('clip').filename=='Lake _ River.mp3'
+        clip.with_name('hissy-1.0.mp3').touch()
+        assert s.mp3_file('clip',1.).filename=='Lake _ River - Hissyfilter 1.0.mp3'
+        clip.with_name('luni.mp3').touch()
+        assert s.mp3_file('clip','luni').filename=='Lake _ River - Luni.mp3'
+        for key,level in [('clip',1.5),('../unknown',0)]:
+            try:s.mp3_file(key,level);raise RuntimeError('Invalid MP3 download')
+            except HTTPException:pass
         for path,level in [('clip',2.0),('../unknown',1.0)]:
             try:s.filter_song(path,level);raise RuntimeError('Invalid filter request')
             except HTTPException:pass
@@ -76,6 +100,20 @@ with tempfile.TemporaryDirectory(dir=s.R/'logs') as tmp:
         assert s.filtered(clip)==[.5]
         try:s.filter_song('clip',.5);raise RuntimeError('Overwrite allowed')
         except HTTPException:pass
+    with patch.object(s,'R',Path(tmp)):
+        (Path(tmp)/'logs').mkdir(exist_ok=True)
+        s.set_hold(True)
+        song.dit=''
+        song.song_title='Preview'
+        first=s.render(song)['request']
+        song.song_title='Second'
+        second=s.render(song)['request']
+        s.queue_song(second,'up')
+        assert s.queue_state()['pending'][-2]['request']==second
+        s.queue_song(first,'remove')
+        s.queue_song(second,'remove')
+        assert s.queue_state()['hold']
+        s.set_hold(False)
     d.name='Isolated'
     d.target='dit'
     d.add_dit=False

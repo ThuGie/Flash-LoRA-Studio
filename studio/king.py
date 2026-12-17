@@ -19,8 +19,10 @@ def install(key,fetch):
     url=f'https://huggingface.co/longyu1315/{key}-preview/resolve/{rev}/lm/model.safetensors'
     fetch(key,weights(key),url,digest)
 
-def assemble(key,base):
-    if not ready(key):raise RuntimeError('Install the selected King model in Settings first.')
+def assemble(key,base,lvw=False):
+    import variants
+    if lvw and not variants.ready('lvw'):raise RuntimeError('Install LvW in Settings first.')
+    if key!='flash' and not ready(key):raise RuntimeError('Install the selected King model in Settings first.')
     work=tempfile.TemporaryDirectory(prefix='king-',dir=ROOT/'logs')
     root=Path(work.name)
     try:
@@ -31,8 +33,10 @@ def assemble(key,base):
                 if '.cache' in rel.parts or not src.is_file():continue
                 dst=root/part/rel
                 dst.parent.mkdir(parents=True,exist_ok=True)
-                os.link(weights(key) if part=='lm' and rel.as_posix()=='model.safetensors' else src,dst)
+                if part=='lm' and key!='flash' and rel.as_posix()=='model.safetensors':src=weights(key)
+                if part=='dit' and lvw and rel.as_posix()=='weights.safetensors':src=variants.location('lvw')/rel
+                os.link(src,dst)
         return work
     except OSError as exc:
         work.cleanup()
-        raise RuntimeError('King requires hard links on the same local volume as Studio.') from exc
+        raise RuntimeError('Alternate models require hard links on the same local volume as Studio.') from exc

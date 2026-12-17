@@ -66,14 +66,24 @@ function chart(id,series,unit,empty){
  c.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();index=Math.max(0,Math.min(xs.length-1,index+(e.key==='ArrowLeft'?-1:1)));draw(xs[index])}}
 }
 function monitor(){
+ const queue=$('#queueDisplay')
+ if(queue){
+  const html=queueCard(state)
+  if(html!==queue._lastHtml){
+   const scroll=$('#queueHistory')?.scrollTop||0
+   queue.innerHTML=html
+   if(scroll&&$('#queueHistory'))$('#queueHistory').scrollTop=scroll
+   queue._lastHtml=html
+  }
+ }
  if(state.render_progress&&(!state.jobs.length||state.job.action==='Generating'||state.job.action==='Filtering')){
-  $('#overview').innerHTML=queueCard(state)
+  $('#overview').innerHTML=''
   return
  }
  if(!state.jobs.length){
   if($('#log'))$('#log').textContent=state.log
   const activity=state.job.action||state.last?.action
-  $('#overview').innerHTML=queueCard(state)+(activity?title(activity+(state.job.action?' in progress':state.exit?' failed':' finished'),state.log.trim().split('\n').at(-1)?.slice(-160)||'Waiting for progress',btn('page:Training','Training','sliders-horizontal')):title('Start with your music','Create a dataset, add tracks and choose a training target.',btn('page:Datasets','Open datasets','library','primary')))
+  $('#overview').innerHTML=(activity?title(activity+(state.job.action?' in progress':state.exit?' failed':' finished'),state.log.trim().split('\n').at(-1)?.slice(-160)||'Waiting for progress',btn('page:Training','Training','sliders-horizontal')):title('Start with your music','Create a dataset, add tracks and choose a training target.',btn('page:Datasets','Open datasets','library','primary')))
   return
  }
  const s=state,g=s.gpu,ev=s.events,val=ev.filter(e=>e.held?.length),best=val.at(-1)?.best_epoch
@@ -121,7 +131,7 @@ function monitor(){
  <section class="panel"><h2>${icon('cpu')}Hardware</h2><p>${esc(g.name||'GPU unavailable')}</p>${g.total?meter('GPU usage',g.util+'%',g.util)+meter('Video memory',(g.used/1024).toFixed(1)+' / '+g.total/1024+' GiB',100*g.used/g.total)+meter('System RAM',s.ram+'%',s.ram)+line('Temperature',g.temp+' °C')+line('Power draw',Math.round(g.power)+' W'):''}${line('Free disk space',s.free+' GiB')}</section>
  <section class="panel"><div class="between"><h2>Recent updates</h2><span class="muted">Newest first</span></div>${steps.slice(-5).reverse().map(e=>line('Step '+e.step+' · '+(e.time?new Date(e.time*1000).toLocaleTimeString():'Epoch '+e.epoch),e.loss.toFixed(4)+' loss · '+(Number.isFinite(e.seconds)&&e.seconds>0?e.seconds.toFixed(1)+'s':'—'))).join('')}</section>
  <section class="panel"><h2>Run settings</h2>${(s.config.dit_only?line('Target','DiT')+line('Latent encoder',s.config.dit_encoder==='ms2'?'MS2':'AceSpec V2'):line('Trigger',s.config.trigger||'—'))+line('Learning rate',rate?.toExponential(3)||s.config.lr)+(s.config.dit_only?line('Excerpt',s.config.dit_window+' s')+line('Merge strength',s.config.dit_scale):line('Accumulation',s.config.accum||2)+line('Sequence limit',s.config.limit)+line('Gradient norm',last?.norm?.toFixed(4)||'—'))+line('Gradient checkpointing',s.config.checkpointing==='auto'?'Adaptive · '+s.config.margin+' GiB margin':'Full')+(last?.kept!=null?line('Layers kept',Array.isArray(last.kept)?last.kept.map(x=>x[1]).join(' / ')||'—':last.kept):'')+line('Peak allocated',last?.peak!=null?last.peak.toFixed(2)+' GiB':'—')}</section></div>`
- $('#overview').insertAdjacentHTML('beforeend',queueCard(state))
+
  chart('#stepLoss',[{label:'Loss',color:fin?'#70dfbc':'#ffba64',points:recent.map(e=>[e.step,e.loss])}],'Step','Preparing training data…')
  chart('#epochLoss',series,'Epoch','Waiting for loss data…')
  icons()
@@ -152,7 +162,20 @@ async function datasets(){
  list();editor()
 }
 const kingNames={'king-balance':'King Balance Preview','king-diverse':'King Diverse Preview'}
+function syncRenderer(){
+ const f=$('#render')
+ if(!f)return
+ const {dit,sampler,steps}=f.elements,fast=dit.value==='@lvw'
+ if(fast&&!steps.disabled){
+  steps.dataset.previous=steps.value;sampler.dataset.previous=sampler.value
+  steps.value=4;sampler.value='euler'
+ }else if(!fast&&steps.disabled){
+  steps.value=steps.dataset.previous;sampler.value=sampler.dataset.previous
+ }
+ steps.disabled=sampler.disabled=fast
+}
 function syncKing(){
+ syncRenderer()
  const f=$('#render')
  if(!f)return
  const king=f.elements.lm_base.value!=='flash'
@@ -163,22 +186,28 @@ function syncKing(){
 function generate(){
  const v=draft?.options||{},m=v.sampling?.music||{},ad=files.filter(f=>f.id.endsWith('safetensors'))
  const selected=chosen||''; const activeAdapter=ad.find(x=>x.id===selected)
- return title('Generate','Compare adapters with the same seed, caption and lyrics.')+`<div id="renderProgress" hidden></div><form id="render" class="grid"><div class="stack"><section class="panel stack"><h2>Song</h2>${area('Description','caption',v.caption??'Acoustic folk, clear lead vocal, fingerpicked guitar and brushed drums',4)}${check('Instrumental','instrumental',v.lyrics==='[Instrumental]')}${area('Custom lyrics','lyrics',v.lyrics==='[Instrumental]'?'':v.lyrics??'[Verse]\nUnderneath the station clock\nI can hear the last train home',10)}<div class="fields">${num('Duration (seconds)','duration',v.duration??30,10,600)}${num('Seed','seed',v.seed??42,0,2147483647)}${input('BPM · optional','bpm',v.bpm??'','min=1 max=300','number')}${input('Key · optional','keyscale',v.keyscale??'','placeholder="C minor"')}${input('Beats per bar','timesignature',v.timesignature??'','placeholder="4"')}${input('Vocal language','language',v.language??'','placeholder="no, en, is…" pattern="[a-z]{2,3}"')}</div></section></div>
- <div class="stack"><section class="panel stack"><h2>Models and adapters</h2>${drop('Base language model','lm_base',[['flash','ACE Music V1 Flash'],...Object.entries(kingNames).filter(([id])=>state.components?.[id]||draft?.lm_base===id)],draft?.lm_base||'flash')}<p id="lmNote"></p><label>Audio renderer<select name="dit"><option value="">Original Flash DiT</option>${(state.dit_models||[]).map(k=>`<option value="${esc(k)}" ${(draft?.dit??selectedDit)===k?'selected':''}>${esc(k)}</option>`).join('')}</select></label><label>LM adapter<select name="adapter"><option value="">No LM LoRA</option>${ad.map(f=>`<option value="${esc(f.id)}" ${selected===f.id?'selected':''}>${esc(f.tokenizer)} · ${esc(f.id.split('/').pop())}</option>`).join('')}</select></label><p id="triggerInfo">${activeAdapter?.trigger?'Trigger · '+esc(activeAdapter.trigger):'Use either component independently or pair both.'}</p><button type="button" id="insertTrigger" ${activeAdapter?.trigger?'':'hidden'}>Insert trigger in description</button>${num('LM strength','scale',draft?.adapter?.scale??1,0,2,.01)}<div id="busy"></div>${submit('Generate audio','audio-lines')}</section>
- <section class="panel stack"><h2>Sampling</h2>${state.components?.hissyfilter?drop('Hissyfilter · save an extra WAV','hissyfilter',[['0','Off'],['0.5','0.5× · Gentle'],['1','1.0× · Standard'],['1.5','1.5× · Strong']],'0'):btn('settings','Get Hissyfilter','download','compact')}<div class="fields">${select('Sampler','sampler',['midpoint','euler','ab3'],v.sampler)}${num('Steps','steps',v.steps??16,1,100)}${num('CFG','cfg_scale',v.cfg_scale??1,1,20,.1)}${num('Temperature','temperature',m.temperature??1,.05,2,.01)}${num('Top K','top_k',m.top_k??100,1,1000)}${num('Top P','top_p',m.top_p??.95,.01,1,.01)}${num('Repetition penalty','penalty',m.penalty??1.2,1,2,.01)}${num('Penalty window','window',m.window??50,0,100)}</div>${check('Generate ABC score first','abc',v.abc)}</section></div></form>`
+ return title('Generate','Compare adapters with the same seed, caption and lyrics.')+`<div id="renderProgress" hidden></div><form id="render" class="grid"><div class="stack"><section class="panel stack"><h2>Song</h2>${input('Song title','song_title',draft?.song_title||draft?.label||'','maxlength="120" placeholder="Optional"')}${area('Description','caption',v.caption??'Acoustic folk, clear lead vocal, fingerpicked guitar and brushed drums',4)}${check('Instrumental','instrumental',v.lyrics==='[Instrumental]')}${area('Custom lyrics','lyrics',v.lyrics==='[Instrumental]'?'':v.lyrics??'[Verse]\nUnderneath the station clock\nI can hear the last train home',10)}<div class="fields">${num('Duration (seconds)','duration',v.duration??30,10,600)}${num('Seed','seed',v.seed??42,0,2147483647)}${input('BPM · optional','bpm',v.bpm??'','min=1 max=300','number')}${input('Key · optional','keyscale',v.keyscale??'','placeholder="C minor"')}${input('Beats per bar','timesignature',v.timesignature??'','placeholder="4"')}${input('Vocal language','language',v.language??'','placeholder="no, en, is…" pattern="[a-z]{2,3}"')}</div></section></div>
+ <div class="stack"><section class="panel stack"><h2>Models and adapters</h2>${drop('Base language model','lm_base',[['flash','ACE Music V1 Flash'],...Object.entries(kingNames).filter(([id])=>state.components?.[id]||draft?.lm_base===id)],draft?.lm_base||'flash')}<p id="lmNote"></p><label>Audio renderer<select name="dit"><option value="">Original Flash DiT</option>${state.components?.lvw||draft?.dit==='@lvw'?`<option value="@lvw" ${draft?.dit==='@lvw'?'selected':''}>LvW Music f4 · 4 Euler steps</option>`:''}${(state.dit_models||[]).map(k=>`<option value="${esc(k)}" ${(draft?.dit??selectedDit)===k?'selected':''}>${esc(k)}</option>`).join('')}</select></label><label>LM adapter<select name="adapter"><option value="">No LM LoRA</option>${ad.map(f=>`<option value="${esc(f.id)}" ${selected===f.id?'selected':''}>${esc(f.tokenizer)} · ${esc(f.id.split('/').pop())}</option>`).join('')}</select></label><p id="triggerInfo">${activeAdapter?.trigger?'Trigger · '+esc(activeAdapter.trigger):'Use either component independently or pair both.'}</p><button type="button" id="insertTrigger" ${activeAdapter?.trigger?'':'hidden'}>Insert trigger in description</button>${num('LM strength','scale',draft?.adapter?.scale??1,0,2,.01)}${check('Save MP3 too · 320 kbps','save_mp3',draft?.save_mp3??false)}<div id="busy"></div>${submit('Generate audio','audio-lines')}</section>
+ <section class="panel stack"><h2>Sampling</h2>${filterOptions().length?drop('Save an extra filtered WAV','hissyfilter',[['0','Off'],...filterOptions().map(v=>[String(v),filterName(v)])],String(draft?.hissyfilter||0)):btn('settings','Get audio filters','download','compact')}<div class="fields">${select('Sampler','sampler',['midpoint','euler','ab3'],v.sampler)}${num('Steps','steps',v.steps??16,1,100)}${num('CFG','cfg_scale',v.cfg_scale??1,1,20,.1)}${num('Temperature','temperature',m.temperature??1,.05,2,.01)}${num('Top K','top_k',m.top_k??100,1,1000)}${num('Top P','top_p',m.top_p??.95,.01,1,.01)}${num('Repetition penalty','penalty',m.penalty??1.2,1,2,.01)}${num('Penalty window','window',m.window??50,0,100)}</div>${check('Generate ABC score first','abc',v.abc)}</section></div></form>`
 }
-const filterLevels=[.5,1,1.5]
+function filterOptions(){return [...(state.components?.hissyfilter?[.5,1,1.5]:[]),...(state.components?.luni?['luni']:[])]}
+function filterName(v){return v==='luni'?'Luni SpecRefiner':'Hissyfilter '+Number(v).toFixed(1)+'×'}
+function songTitle(f){return f.settings?.song_title||f.settings?.label||''}
+function wavName(f,level=0){
+ const title=songTitle(f).replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g,'_').replace(/^[ .]+|[ .]+$/g,'')||'music'
+ return title+(level==='luni'?' - Luni':+level?' - Hissyfilter '+Number(level).toFixed(1):'')+'.wav'
+}
 function compareAudio(f){
  const index=files.indexOf(f),levels=f.filtered||[]
- const buttons=levels.length?`<div class="row versions">${[0,...levels].map(v=>`<button type="button" class="compact" aria-pressed="${v===0}" data-action="listenVersion:${index}-${v}">${v?v.toFixed(1)+'×':'Original'}</button>`).join('')}</div>`:''
- const available=filterLevels.filter(x=>!levels.includes(x))
+ const buttons=levels.length?`<div class="row versions">${[0,...levels].map(v=>`<button type="button" class="compact" aria-pressed="${v===0}" data-action="listenVersion:${index}-${v}">${v==='luni'?'Luni':v?v.toFixed(1)+'×':'Original'}</button>`).join('')}</div>`:''
+ const available=filterOptions().filter(x=>!levels.includes(x))
  return `<div class="stack audition">${buttons}<audio controls preload="none" src="/file?id=${url(f.id)}"></audio>
- <div class="between"><a download="music.wav" href="/file?id=${url(f.id)}">Save WAV</a>${f.settings?btn('reuse:'+index,'Use settings','copy','compact'):''}</div>
- ${state.components?.hissyfilter?(available.length?`<div class="row"><label>Hissyfilter<select aria-label="Filter strength">${available.map(v=>`<option value="${v}" ${v===1?'selected':''}>${v.toFixed(1)}×</option>`).join('')}</select></label>${btn('filterWav:'+index,'Create version','audio-lines','compact')}</div>`:''):btn('settings','Get Hissyfilter','download','compact')}</div>`
+ <div class="between"><a download="${esc(wavName(f))}" href="/file?id=${url(f.id)}">Save WAV</a><a class="saveMP3" href="/mp3?id=${url(f.id)}" ${f.mp3?.includes(0)?'':'hidden'} download>Save MP3</a>${f.settings?btn('reuse:'+index,'Use settings','copy','compact'):''}</div>
+ ${filterOptions().length?(available.length?`<div class="row"><label>Audio filter<select aria-label="Filter strength">${available.map(v=>`<option value="${v}" ${v===1?'selected':''}>${filterName(v)}</option>`).join('')}</select></label>${btn('filterWav:'+index,'Create version','audio-lines','compact')}</div>`:''):btn('settings','Get audio filters','download','compact')}</div>`
 }
 function library(){
  let wav=files.filter(f=>f.id.endsWith('.wav')),ad=files.filter(f=>f.id.endsWith('.safetensors'))
- return title('Library','Local samples and adapters',btn('refresh','Refresh','refresh-cw'))+`<div class="grid"><div class="stack"><h2>Samples · ${wav.length}</h2>${wav.map(f=>`<div class="panel stack"><div class="between"><h3 class="file">${esc(f.settings?.label||f.settings?.adapter?.name||f.id.split('/')[2])} · ${esc(kingNames[f.settings?.lm_base]||'Flash')} · ${f.settings?.adapter?.scale??'No LM LoRA'}</h3><time>${new Date(f.date*1000).toLocaleString()}</time></div><p>${f.settings?.dit?esc(f.settings.dit)+' · ':''}${esc(f.settings?.options.caption)}</p>${compareAudio(f)}<details><summary>Generation settings</summary><pre>${esc(JSON.stringify(f.settings,null,2))}</pre></details></div>`).join('')}</div>
+ return title('Library','Local samples and adapters',btn('refresh','Refresh','refresh-cw'))+`<div class="grid"><div class="stack"><h2>Samples · ${wav.length}</h2>${wav.map(f=>`<div class="panel stack"><div class="between"><h3 class="file">${esc(songTitle(f)||'Untitled song')}</h3>${f.settings?btn('renameSong:'+files.indexOf(f),'Rename','pencil','compact'):''}<time>${new Date(f.date*1000).toLocaleString()}</time></div><p class="file">${esc(kingNames[f.settings?.lm_base]||'Flash')} · ${f.settings?.adapter?esc(f.settings.adapter.name)+' × '+esc(f.settings.adapter.scale):'No LM LoRA'} · ${esc(f.settings?.dit==='@lvw'?'LvW Music f4':f.settings?.dit||'Original DiT')}</p><p>${esc(f.settings?.options?.caption||'')}</p>${compareAudio(f)}<details><summary>Generation settings</summary><pre>${esc(JSON.stringify(f.settings,null,2))}</pre></details></div>`).join('')}</div>
  <section class="panel"><h2>DiT adapters · ${ditFiles.length}</h2>${ditFiles.map((a,i)=>`<div class="line"><strong class="file">${esc(a.name)}</strong><p>${esc(a.tokenizer)} · ${a.merged?'Merged at '+a.scale:'Weights only'}</p><div class="between"><a href="/dit-file?id=${url(a.id)}">Download</a>${a.merged?btn('ditUse:'+i,'Use renderer','play','compact'):''}</div></div>`).join('')}<h2>LM adapters · ${ad.length}</h2>${ad.map(f=>`<div class="line"><div class="file">${esc(f.id)}<p>${esc(f.tokenizer)} · ${(f.size/1048576).toFixed(1)} MiB · ${new Date(f.date*1000).toLocaleDateString()}</p></div><div class="between pad"><a href="/file?id=${url(f.id)}">Download</a>${btn('use:'+files.indexOf(f),'Generate','play','compact')}</div></div>`).join('')}</section></div>`
 }
 
@@ -199,7 +228,12 @@ function busy(){
  if(!$('#busy'))return
  let a=state.job.action
  $('#busy').innerHTML=a?`<span class="key">${esc(a)} · ${esc(state.job.name)} in progress</span>`:''
- const b=$('button[type=submit]');if(b)b.disabled=!!a&&!$('#train')
+ const b=$('#render button[type=submit]')
+ if(b){
+  const wait=!!(a||state.queue.hold||state.queue.running||state.queue.pending.length)
+  b.textContent=wait?'Add song to queue':'Generate audio'
+  $('#busy').textContent=wait?(state.queue.hold?'Queue on hold':(state.queue.running?.title||state.job.name||'GPU queue'))+' · '+state.queue.pending.length+' waiting':''
+ }
 }
 async function show(next){
  if(dirty&&!confirm('Discard unsaved edits?'))return
@@ -207,7 +241,7 @@ async function show(next){
  $('nav').innerHTML=Object.entries(nav).map(([k,i])=>btn('page:'+k,k,i,page===k?'active':'')).join('')
  $('#crumb').textContent='ACE Music V1 Flash   /   '+page
  if(page==='Monitor'){
- view.innerHTML=title('Run monitor','Live generation and training progress.',`<select aria-label="Run" id="run">${opt(state.jobs,run)}</select>`+btn('page:Training','New run','plus','primary'))+'<div id="renderProgress" hidden></div><div id="overview" class="stack"></div><details class="panel pad"><summary>Process log</summary><pre id="log"></pre></details>'
+ view.innerHTML=title('Run monitor','Live generation and training progress.',`<select aria-label="Run" id="run">${opt(state.jobs,run)}</select>`+btn('page:Training','New run','plus','primary'))+'<div id="renderProgress" hidden></div><div id="queueDisplay"></div><div id="overview" class="stack"></div><details class="panel pad"><summary>Process log</summary><pre id="log"></pre></details>'
  monitor()
  }else if(page==='Datasets')await datasets()
  else if(page==='Stems'&&state.components?.stems===false)view.innerHTML=title(extras.stems[0],extras.stems[1],btn('settings','Install in Settings','download','primary'))
@@ -220,6 +254,8 @@ async function show(next){
  chromeUI();icons();window.scrollTo(0,0)
 }
 const extras={
+ luni:['Luni Studio','Use SpecRefiner for high-frequency filtering in Generate or Library, and SpecEncoder for DiT training. Includes pinned model code.','263 MB','Generate'],
+ lvw:['LvW Music f4','Optional four-step Euler renderer for faster previews. Replaces the selected DiT.','5.88 GB','Generate'],
  'king-balance':[kingNames['king-balance'],'Alternative Flash language model for generation. Works with LM LoRAs and merged DiTs. ABC is disabled.','3.9 GB','Generate'],
  'king-diverse':[kingNames['king-diverse'],'Try a different interpretation of the same lyrics and seed. Generation only, with ABC disabled.','3.9 GB','Generate'],
  ms2:['MS2 latent encoder','Alternative DiT training targets from 48 kHz recordings. Keeps the AceSpec cache separate. Research and learning only.','164 MB','Training'],
@@ -258,9 +294,9 @@ function paintRender(){
  if($('#run'))$('#run').hidden=!state.jobs.length||!!(r&&state.job.action)
  if(!r)return
  const names=['Plan','Music','DiT','Decode',r.filtering?'Filter':'Save']
- const stage=['Preparing song','Generating music','Rendering audio','Decoding waveform',r.filter_running?'Reducing hiss':'Saving audio'][r.phase]
+ const stage=['Preparing song','Generating music','Rendering audio','Decoding waveform',r.filter_running?'Filtering audio':'Saving audio'][r.phase]
  const detail=r.failed?'See the process log in Monitor.':r.finished?'Ready to play in Library':r.filter_running?
-   (r.chunk_count?r.chunks+' / '+r.chunk_count+' filter windows':'Loading Hissyfilter'):
+   (r.chunk_count?r.chunks+' / '+r.chunk_count+' filter windows':'Loading filter'):
    r.phase===1?r.current.toLocaleString()+' / '+r.total.toLocaleString()+' tokens'+(r.rate?' · '+r.rate+' tokens/s':''):
    r.phase===2?r.steps+' sampling steps · '+r.duration+'s song':r.phase===3?'Converting to stereo audio':r.phase===0?'Loading models and planning the arrangement':'Writing the original WAV'
  const eta=r.eta||r.music_eta
@@ -283,7 +319,7 @@ function chromeUI(){
  if($('#stemProgress'))$('#stemProgress').innerHTML=(state.stem_progress||[]).map(r=>'<div class="panel"><h2>'+esc(r.track)+' · Processing</h2>'+meter(r.model==='roformer'?'BS-RoFormer 1297':'HDemucs',r.device.toUpperCase()+' · '+r.percent+'%',r.percent)+'<p>Listen below once this export finishes.</p></div>').join('')
  let g=state.gpu,a=state.job.action
  $('#device').innerHTML=`<span class="good dot">Local GPU</span><strong>${esc(g.name?.replace('NVIDIA GeForce ','')||'Detecting…')}</strong>${g.total?meter('VRAM',(g.used/1024).toFixed(1)+' / '+g.total/1024+' GiB',100*g.used/g.total):''}`
- $('#connection').textContent=a?(a==='External run'?'Batch job':a)+' · '+state.job.name:state.exit?'Last job failed':'Local · Ready'
+ $('#connection').textContent=a?(a==='External run'?'Batch job':a)+' · '+(state.queue.running?.title||state.job.name):state.exit?'Last job failed':'Local · Ready'
  $('#connection').style.color=!a&&state.exit?'var(--bad)':''
  if($('#log'))$('#log').textContent=state.log
  if($('#download'))$('#download').textContent=state.captioner?'Installed':state.download+'% downloaded'
@@ -323,12 +359,27 @@ document.onclick=async e=>{
  }
  const b=e.target.closest('[data-action]');if(!b)return
  const [a,v]=b.dataset.action.split(':')
+ if(a==='renameSong'){
+  const f=files[v],name=prompt('Song title',songTitle(f))
+  if(name===null)return
+  if(name.trim().length>120)return toast('Use up to 120 characters.',true)
+  const saved=await api('song-title',{id:f.id,song_title:name.trim()})
+  f.settings.song_title=saved.song_title
+  const panel=b.closest('.panel')
+  panel.querySelector('h3').textContent=songTitle(f)||'Untitled song'
+  const version=panel.querySelector('[aria-pressed=true]')?.dataset.action.split('-').pop()||0
+  panel.querySelector('a[download]').download=wavName(f,version)
+  return
+ }
  if(a==='listenVersion'){
   const [i,level]=v.split('-'),box=b.closest('.audition'),player=box.querySelector('audio'),link=box.querySelector('a')
   const pos=player.currentTime,resume=!player.paused
-  const path=+level?'/filtered?id='+url(files[i].id)+'&strength='+level:'/file?id='+url(files[i].id)
+  const path=level!=='0'?'/filtered?id='+url(files[i].id)+'&strength='+level:'/file?id='+url(files[i].id)
   for(const x of box.querySelectorAll('.versions button'))x.setAttribute('aria-pressed',String(x===b))
-  link.href=path;link.download=+level?'hissy-'+level+'.wav':'music.wav'
+  const mp3=box.querySelector('.saveMP3')
+  mp3.hidden=!files[i].mp3?.includes(level==='luni'?'luni':+level)
+  mp3.href='/mp3?id='+url(files[i].id)+'&strength='+level
+  link.href=path;link.download=wavName(files[i],level)
   player.preload='metadata';player.src=path;player.load();player.currentTime=pos
   if(resume)await player.play()
   return
@@ -350,6 +401,11 @@ document.onclick=async e=>{
  const target=$('[name=target]').value,k=v.split('-').at(-1),id=v.slice(0,-k.length-1)
  idx=await api('addstem?n='+url(target)+'&id='+id+'&k='+k,{})
  dataset=target;await show('Datasets');toast('Stem added. Write a new description.');return
+ }
+ if(a==='queueUp'||a==='queueRemove'){
+  if(a==='queueRemove'&&!confirm('Remove this waiting song from the queue?'))return
+  await api('queue-song?request='+url(v)+'&move='+(a==='queueUp'?'up':'remove'),{})
+  return refresh()
  }
  if(a==='hold'){await api('queue?hold='+v,{});return refresh()}
   if(a==='page')return show(v)
@@ -380,6 +436,7 @@ document.onchange=async e=>{
  if(t.id==='run'){run=t.value;state=await api('status?n='+url(run));await show('Monitor')}
  if(t.id==='dataset'){if(dirty&&!confirm('Discard unsaved edits?')){t.value=dataset;return}dataset=t.value;idx=0;dirty=false;await datasets()}
  if(t.name==='interval')localStorage.interval=t.value
+ if(t.name==='dit')syncRenderer()
  if(t.name==='lm_base')syncKing()
  if(t.name==='instrumental')syncLyrics()
  if(t.name==='sample_instrumental')$('[name=sample_lyrics]').disabled=t.checked
@@ -406,7 +463,7 @@ document.onsubmit=async e=>{
   if(f.id==='render'&&!d.lyrics.trim())return toast('Enter lyrics or select Instrumental.',true)
   const reply=await api(f.id,d);dirty=false
 
-  await refresh();await show('Monitor');toast(reply?.queued?'Queued '+reply.queued.length+' run(s)':'Job started')
+  await refresh();await show('Monitor');toast(reply?.queued?'Song added to queue':'Job started')
  }
 }
 document.addEventListener('play',e=>{if(e.target.tagName==='AUDIO')document.querySelectorAll('audio').forEach(player=>{if(player!==e.target)player.pause()})},true)
@@ -415,11 +472,26 @@ tick()
 
 function queueCard(s){
  const q=s.queue
- if(!q||!(q.running||q.pending.length||q.history.length||q.hold))return ''
- return `<section class="panel"><div class="between"><h2>GPU queue · ${q.hold?'On hold':q.pending.length+' waiting'}</h2>${btn('hold:'+!q.hold,q.hold?'Resume queue':'Hold next job',q.hold?'play':'pause','compact')}</div>
- ${q.running?line('Running',esc(q.running.name)):''}
- ${q.pending.map((j,i)=>line(i+1+' · '+j.action,esc(j.name))).join('')}
- ${q.history.length?`<details><summary>History · ${q.history.length}</summary>${q.history.slice().reverse().map(j=>line(esc(j.name),j.result===0?'Finished':esc(j.result??'Unknown'))).join('')}</details>`:''}</section>`
+ if(!q)return ''
+ const live=q.running||(s.job.action?s.job:null),n=q.pending.length
+ const summary=live?'Running':q.hold?'On hold':n?'Starting':'Idle'
+ const recent=q.history.slice().reverse()
+ const opened=$('#queueHistory')?.open
+ function row(j,badge,kind,index=-1){
+  const song=j.action==='Generating'
+  const meta=song&&j.lm?[kingNames[j.lm]||'Flash',j.adapter||'No LM LoRA',j.dit==='@lvw'?'LvW Music f4':j.dit||'Original DiT',j.duration+'s',j.mp3?'WAV + MP3':'WAV']: [j.action]
+  const end=j.finished||Date.now()/1000
+  if(j.started&&end>=j.started)meta.push(time(Math.floor(end-j.started)))
+  if(kind==='active'&&song&&s.render_progress?.eta>0)meta.push('About '+time(s.render_progress.eta)+' left')
+  const actions=song&&index>=0&&j.request?`<div class="row">${index?btn('queueUp:'+j.request,'Move up','arrow-up','compact'):''}${btn('queueRemove:'+j.request,'Remove','x','compact')}</div>`:''
+  return `<div class="queueItem ${kind}"><span>${esc(badge)}</span><div><strong>${esc(j.title||j.name)}</strong><p>${meta.map(esc).join(' · ')}</p></div>${actions}</div>`
+ }
+ return `<section class="panel gpuQueue"><div class="between"><h2>GPU queue</h2><div class="row"><span class="key">${summary} · ${n} waiting</span>${q.hold||live||n?btn('hold:'+!q.hold,q.hold?'Resume queue':'Hold next job',q.hold?'play':'pause','compact'):''}</div></div>
+ ${q.hold?'<p>New jobs are on hold. Any active job will finish.</p>':''}
+ ${live?row(live,'Now','active'):''}
+ ${q.pending.map((j,i)=>row(j,i?String(i+1):'Next','waiting',i)).join('')}
+ ${!live&&!n&&!q.hold?'<p>Ready for a song or training run.</p>':''}
+ ${recent.length?`<details id="queueHistory" ${opened?'open':''}><summary>History · ${recent.length} ${recent.length===1?"job":"jobs"} · ${recent.filter(j=>j.result===0).length} finished</summary>${recent.map(j=>row(j,j.result===0?'Finished':j.result==='paused'?'Paused':j.result==='interrupted'?'Stopped':'Failed',j.result===0?'success':'issue')).join('')}</details>`:''}</section>`
 }
 let reviewSet='',songNumber=0
 async function analysis(){

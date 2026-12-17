@@ -28,22 +28,33 @@ def encode_songs(run, songs):
     """The latent of every song; the encoder is loaded only if some song is not in the cache yet."""
     encoder = None
     ms2 = run.cfg.get('dit_encoder','acespec')=='ms2'
+    luni=run.cfg.get('dit_encoder')=='luni'
+    revision=None
+    if luni:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'studio'))
+        import variants
+        revision='luni-'+variants.PINS['luni']['spec_encoder_4096.safetensors'][2]
     if ms2:
         sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'studio'))
         import flash_tools
     out = []
     for i, song in enumerate(songs, 1):
         try:
-            if encoder is None and (ms2 or latents.cached(song['path']) is None):
+            if encoder is None and (ms2 or latents.cached(song['path'],revision) is None):
                 run.emit('stage', stage='encoder', message='Loading the audio encoder')
-                encoder = flash_tools.load('ms2','cuda') if ms2 else latents.load_encoder('cuda')
+                if luni:
+                    variants.load_luni()
+                    from _studio_luni.ace_spec_encoder_v2 import AceSpecEncoderV2
+                    encoder=AceSpecEncoderV2.from_pretrained(variants.location('luni'),device='cuda')
+                else:
+                    encoder = flash_tools.load('ms2','cuda') if ms2 else latents.load_encoder('cuda')
             if ms2:
                 out.append(latents.ms2_latent(encoder,song['path'],flash_tools.PINS['ms2']['revision']))
             else:
-                out.append(latents.song_latent(encoder, song['path']))
+                out.append(latents.song_latent(encoder, song['path'],revision))
             run.emit('tokenize', i=i, n=len(songs), name=song['name'], what='latent', seconds=round(len(out[-1]) / 25))
         except Exception as error:
-            if ms2:raise
+            if ms2 or luni:raise
             out.append(None)
             run.emit('skip', name=song['name'], reason=f'audio not converted to a latent: {error}')
         if run.stop_requested():
@@ -58,6 +69,8 @@ def main(folder):
     cfg = run.cfg
     kind = cfg['tokenizer']
     encoder_id = f"{paths.ENCODER['repo']}@{paths.ENCODER['revision'][:12]}"
+    if cfg.get('dit_encoder')=='luni':
+        encoder_id='Luni/ACE-Music-V1-Flash-Studio@95743a8baa81'
     if cfg.get('dit_encoder')=='ms2':
         sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'studio'))
         from flash_tools import PINS

@@ -109,7 +109,7 @@ def snapshot(path,started,code,action='Generating',name=''):
     try:
         now=time.time() if code is None else max(started,(ROOT/'logs/studio.txt').stat().st_mtime)
         if action=='Filtering':
-            return filter_stats(path.with_name('hissy-'+name+'.wav'),started,now,code,True)
+            return filter_stats(path.with_name('luni.wav' if name=='luni' else 'hissy-'+name+'.wav'),started,now,code,True)
         req=json.loads(path.read_text('utf8'))
         folder=SAMPLES/('studio-'+path.stem[-10:])
         log=next(folder.glob('*/events.jsonl'),None)
@@ -118,7 +118,7 @@ def snapshot(path,started,code,action='Generating',name=''):
         marker=path.with_suffix('.filtering')
         filtering=marker.stat().st_mtime if marker.exists() else None
         if filtering and log:
-            dest=log.with_name('hissy-'+str(req['hissyfilter'])+'.wav')
+            dest=log.with_name('luni.wav' if req['hissyfilter']=='luni' else 'hissy-'+str(req['hissyfilter'])+'.wav')
             result=filter_stats(dest,filtering,now,code)
         else:
             result=estimate(req,clock,now,rows,timings(),code,filtering)

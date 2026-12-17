@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 import json,sys,os,re,hashlib,time,threading,subprocess,shutil,uuid,psutil
 from fastapi import FastAPI,HTTPException,UploadFile
 from fastapi.responses import FileResponse,JSONResponse
@@ -71,6 +72,29 @@ def asset(file:str):
     if file=='inter.woff2':return FileResponse('studio/inter.woff2',media_type='font/woff2')
     check(file in ('app.js','style.css','icons.js','training.js'),'Invalid asset')
     return FileResponse(R/'studio'/file,media_type='text/css' if file.endswith('css') else 'text/javascript')
+class RenameSong(BaseModel):
+    id:str
+    song_title:str=Field(max_length=120)
+
+@app.post('/song-title')
+def rename_song(d:RenameSong):
+    with lock:
+        p=files().get(d.id)
+        check(p and p.name=='music.wav' and p.with_name('settings.json').is_file(),'Unknown song')
+        config=p.with_name('settings.json')
+        data=read(config)
+        data['song_title']=d.song_title.strip()
+        save(config,data)
+        return {'song_title':data['song_title']}
+
+def audio_name(p,strength=0):
+    config=p.with_name('settings.json')
+    data=read(config) if config.is_file() else {}
+    title=data.get('song_title') or data.get('label') or 'music'
+    title=re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]','_',title)[:120].strip(' .') or 'music'
+    if re.match(r'^(CON|PRN|AUX|NUL|COM\d|LPT\d)(\.|$)',title,re.I):title='_'+title
+    return title+(' - Luni' if strength=='luni' else f' - Hissyfilter {strength:.1f}' if strength else '')
+
 @app.get('/file')
 def file(id:str):
     p=files().get(id)
@@ -189,7 +213,7 @@ class Train(BaseModel):
     add_dit:bool=False
     dit_epochs:int=Field(default=4,ge=1,le=40)
     dit_rank:int=Field(default=16,ge=1,le=64)
-    dit_encoder:str=Field(default='acespec',pattern='^(acespec|ms2)$')
+    dit_encoder:str=Field(default='acespec',pattern='^(acespec|ms2|luni)$')
     dit_window:float=Field(default=12.8,ge=4,le=40)
     dit_lr:float=Field(default=.0001,gt=0,le=.01)
     dit_scale:float=Field(default=1,ge=.01,le=2)
@@ -240,6 +264,7 @@ def training_plan(d):
     check(all(paths.tokenizer_ready(k) for k in keys),'Selected tokenizer missing. Run Setup.bat.')
     check(not lm or opt['lm'],'Missing Flash LM. Run Setup.bat.')
     check(not dit or opt['dit'],'Missing Flash DiT. Run Setup.bat.')
+    check(not dit or d.dit_encoder!='luni' or components.ready()['luni'],'Install Luni in Settings first.')
     check(not dit or d.dit_encoder!='ms2' or components.ready()['ms2'],'Install MS2 in Settings first.')
     check(not ((dit and d.dit_encoder=='acespec') or 'flash-audiotok-lm' in keys) or opt['encoder'],'Missing audio encoder. Run Setup.bat.')
     check(not lm or not d.score_share or opt['scores'],'Install score extraction in Settings first.')
@@ -421,7 +446,7 @@ def status(n:str=''):
     return dict(render_progress=progress,components=components.ready(),selected=n,dit_models=[p.parent.parent.name for p in J.glob('*/merged/ready.json')],queue=queue_state(),presets=PRESETS,stem_progress=stem_progress,job=running,last=current,exit=proc.poll() if proc else None,paused=(w/'pause').exists() or (w/'dit/pause').exists(),gpu=gpu,ram=psutil.virtual_memory().percent,free=round(shutil.disk_usage(R).free/2**30,1),jobs=jobs(),config=cfg,datasets=[p.parent.name for p in D.glob('*/tracks.json')],tracks=len(read(tracksfile)) if n else 0,events=rows[-5000:],captioner=captioner.installed(),download=round(100*captioner.fetched_bytes()/captioner.total_bytes()),log=tail(R/'logs'/('analyzer.txt' if running.get('action')=='Analyzing' and proc is None else 'run.txt' if running.get('action')=='External run' or (not current and w==R) else 'studio.txt')))
 @app.get('/files')
 def inventory():
-    return [dict(tokenizer=PRESETS.get(read(J/k.split('/')[1]/'configs/training.json').get('tokenizer','flash-audiotok-lm'),'Other') if k.startswith('projects/') else 'HoppouAI LM',trigger=read(J/k.split('/')[1]/'configs/training.json').get('trigger','') if k.startswith('projects/') else '',filtered=filtered(p) if p.name=='music.wav' else [],id=k,size=p.stat().st_size,date=p.stat().st_mtime,settings=read(p.parent/'settings.json') if p.suffix=='.wav' and (p.parent/'settings.json').exists() else None) for k,p in files().items()]
+    return [dict(tokenizer=PRESETS.get(read(J/k.split('/')[1]/'configs/training.json').get('tokenizer','flash-audiotok-lm'),'Other') if k.startswith('projects/') else 'HoppouAI LM',trigger=read(J/k.split('/')[1]/'configs/training.json').get('trigger','') if k.startswith('projects/') else '',mp3=mp3_levels(p) if p.name=='music.wav' else [],filtered=filtered(p) if p.name=='music.wav' else [],id=k,size=p.stat().st_size,date=p.stat().st_mtime,settings=read(p.parent/'settings.json') if p.suffix=='.wav' and (p.parent/'settings.json').exists() else None) for k,p in files().items()]
 @app.get('/adapters')
 def adapters():
     out=[]
@@ -436,28 +461,44 @@ def adapters():
 def dit_file(id:str):
     check(any(x['id']==id for x in adapters()),'Unknown DiT')
     return FileResponse(R/id,filename=Path(id).name)
+FilterLevel=float|Literal['luni']
+def version_file(p,v,ext):
+    return p.with_name(('luni' if v=='luni' else f'hissy-{v}' if v else 'music')+'.'+ext)
+
 def filtered(p):
-    return [v for v in (0.5,1.0,1.5) if p.with_name(f'hissy-{v}.wav').is_file()]
+    return [v for v in (0.5,1.0,1.5,'luni') if version_file(p,v,'wav').is_file()]
+
+def mp3_levels(p):
+    return [v for v in (0,0.5,1.0,1.5,'luni') if version_file(p,v,'mp3').is_file()]
+
+@app.get('/mp3')
+def mp3_file(id:str,strength:FilterLevel=0):
+    p=files().get(id)
+    check(p and p.name=='music.wav' and strength in mp3_levels(p),'MP3 unavailable')
+    track=version_file(p,strength,'mp3')
+    return FileResponse(track,media_type='audio/mpeg',filename=audio_name(p,strength)+'.mp3')
 
 @app.get('/filtered')
-def filtered_file(id:str,strength:float):
+def filtered_file(id:str,strength:FilterLevel):
     p=files().get(id)
     check(p and p.name=='music.wav' and strength in filtered(p),'Filtered audio unavailable')
-    return FileResponse(p.with_name(f'hissy-{strength}.wav'))
+    return FileResponse(version_file(p,strength,'wav'))
 
 @app.post('/filter')
-def filter_song(id:str,strength:float):
+def filter_song(id:str,strength:FilterLevel):
     with lock:
         p=files().get(id)
-        check(p and p.name=='music.wav' and strength in (0.5,1.,1.5),'Choose a generated WAV and a supported strength.')
-        check(components.ready()['hissyfilter'],'Install Hissyfilter in Settings first.')
+        check(p and p.name=='music.wav' and strength in (0.5,1.,1.5,'luni'),'Choose a generated WAV and a supported strength.')
+        check(components.ready()['luni' if strength=='luni' else 'hissyfilter'],'Install the selected filter in Settings first.')
         check(strength not in filtered(p),'This version is already in Library.')
         check(not queue_state().get('running'),'Wait for queue to finish.')
         return start('Filtering',str(strength),str(p))
 
 class Render(BaseModel):
+    song_title:str=Field(default='',max_length=120)
+    save_mp3:bool=False
     lm_base:str=Field(default='flash',pattern='^(flash|king-balance|king-diverse)$')
-    hissyfilter:float=0
+    hissyfilter:FilterLevel=0.0
     dit:str=''
     adapter:str=''
     scale:float=Field(ge=0,le=2)
@@ -481,17 +522,26 @@ class Render(BaseModel):
 @app.post('/render')
 def render(d:Render):
     with lock:
-        idle()
+        check(shutil.disk_usage(R).free>5*2**30,'Free at least 5 GiB first')
         check(d.lm_base=='flash' or components.ready().get(d.lm_base),'Install the selected King model in Settings first.')
         check(d.lm_base=='flash' or not d.abc,'King models require ABC off.')
-        if d.dit:check((J/name(d.dit)/'merged/ready.json').is_file(),'Merged DiT unavailable')
+        if d.dit=='@lvw':
+            check(components.ready()['lvw'],'Install LvW in Settings first.')
+            check(d.sampler=='euler' and d.steps==4,'LvW requires 4 Euler steps.')
+        elif d.dit:check((J/name(d.dit)/'merged/ready.json').is_file(),'Merged DiT unavailable')
         check(not d.adapter or (d.adapter in files() and d.adapter.endswith('.safetensors')),'Unknown adapter')
         check(len(d.lyrics)+len(d.caption)<4000,'Shorten caption or lyrics')
-        check(d.hissyfilter in (0,.5,1.,1.5),'Unsupported strength')
-        check(not d.hissyfilter or components.ready()['hissyfilter'],'Install Hissyfilter in Settings first.')
+        check(d.hissyfilter in (0,.5,1.,1.5,'luni'),'Unsupported strength')
+        check(not d.hissyfilter or components.ready()['luni' if d.hissyfilter=='luni' else 'hissyfilter'],'Install the selected filter in Settings first.')
         p=R/'logs'/('request-'+uuid.uuid4().hex+'.json')
         save(p,d.model_dump())
-        return start('Generating',Path(d.adapter).stem or 'Base model',p)
+        item=dict(action='Generating',name=p.stem,request=p.name,title=d.song_title.strip() or 'Untitled song',
+                  lm=d.lm_base,adapter=Path(d.adapter).stem if d.adapter and d.scale else '',dit=d.dit,
+                  duration=d.duration,mp3=d.save_mp3,created=time.time())
+        q=queue_state()
+        q['pending'].append(item)
+        save(Q,q)
+        return dict(queued=[item['title']],request=p.name)
 @app.get('/stems')
 def stems():
     result=[]
@@ -556,6 +606,19 @@ def set_hold(value):
 @app.post('/queue')
 def queue_action(hold:bool):
     set_hold(hold)
+@app.post('/queue-song')
+def queue_song(request:str,move:Literal['up','remove']):
+    with lock:
+        q=queue_state()
+        pending=q['pending']
+        i=next((i for i,j in enumerate(pending) if j['action']=='Generating' and j.get('request')==request),None)
+        check(i is not None,'This song is no longer waiting.')
+        if move=='remove':pending.pop(i)
+        else:
+            check(i>0,'Already first in the queue.')
+            pending[i-1],pending[i]=pending[i],pending[i-1]
+        save(Q,q)
+
 def dispatcher():
     while True:
         time.sleep(4)
@@ -572,7 +635,9 @@ def dispatcher():
                         elif status is None:
                             expected='final' if read(w/'configs/training.json')['refit'] and any(s['role']=='held' for s in read(w/'songs.json')) else 'train'
                             status=0 if any(e.get('completed')==expected for e in events(w)) else 'interrupted'
-                    q['history'].append(dict(item,result=status))
+                    elif status is None:
+                        status='interrupted'
+                    q['history'].append(dict(item,result=status,finished=time.time()))
                     if status=='interrupted' or status=='paused':q['hold']=True
                     if (R/'logs/studio.txt').exists():shutil.copyfile(R/'logs/studio.txt',R/'logs'/(name(item['name'])+'-last.txt'))
                     save(Q,q)
@@ -580,7 +645,7 @@ def dispatcher():
                 item=q['pending'][0]
                 path=folder(item['name']) if item['action']=='Training' else R/'logs'/item['request']
                 start(item['action'],item['name'],path)
-                q['running']=q['pending'].pop(0)
+                q['running']=dict(q['pending'].pop(0),started=time.time())
                 save(Q,q)
         except Exception as e:
             print('Queue error',repr(e),flush=True)

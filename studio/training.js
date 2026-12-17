@@ -33,8 +33,8 @@ async function training(){
  ${fold('Lyrics, captions and scores',drop('Lyric conditioning','lyrics_mode',[['full','Full lyrics'],['optional','Occasionally omit lyrics'],['omit','Omit lyrics']])+num('Short caption probability','shorten',.25,0,1,.05)+num('Score share (%)','score_share',0,0,100)+'<p class="wide">'+(options.scores?'SheetSage runs locally on the CPU. Zero skips scores. Long or conflicting scores are skipped.':'Install score extraction in Settings to enable musical scores.')+' Long songs may use excerpts without the lyric sheet.</p>')}
  </section>
  <section class="panel stack" id="ditBlock"><div class="between"><h2>Audio rendering</h2><span class="muted">DiT LoRA</span></div>
- ${drop('Latent encoder','dit_encoder',state.components?.ms2?[['acespec','AceSpec V2 · Default'],['ms2','MS2 · Bass correction']]:[['acespec','AceSpec V2 · Default']],'acespec')}
- <p>${state.components?.ms2?'Applies to DiT targets only. Each encoder uses its own cache.':'Install MS2 in Settings to compare latent encoders.'}</p>
+ ${drop('Latent encoder','dit_encoder',[['acespec','AceSpec V2 · Default'],...(state.components?.ms2?[['ms2','MS2 · Bass correction']]:[]),...(state.components?.luni?[['luni','Luni SpecEncoder 4096']]:[])],'acespec')}
+ <p>${(state.components?.ms2||state.components?.luni)?'Applies to DiT targets only. Each encoder uses its own cache.':'Install MS2 or Luni in Settings to compare latent encoders.'}</p>
  <p>Experimental. This adjusts how Flash renders the music tokens. It does not learn a singer on its own.</p>
  <div class="fields">${num('Rank','dit_rank',16,1,64)}${num('Alpha','dit_alpha',16,1,256)}${num('Maximum epochs','dit_epochs',4,1,40)}${num('Learning rate','dit_lr',.0001,.0000001,.01,'any') }${num('Excerpt seconds','dit_window',12.8,4,40,.1)}${num('Patience · 0 disables','dit_patience',2,0,40)}${memoryFields('dit_') }${input('Fallback vocal language','dit_language','en','required pattern="[a-z]{2,3}" maxlength=3')}${num('Merge strength','dit_scale',1,.01,2,.01)}</div>
  ${check('Build a merged DiT for Generate','dit_merge',true)}<p>The original model stays intact. A merged copy needs about 6 GiB per tokenizer. DiT pause requires a live worker.</p></section>
@@ -78,7 +78,7 @@ function bindTraining(options){
    if(lm)list.push([stem,'LM',f.rank.value,f.epochs.value])
   }
   if(!keys.length)problems.push('Choose an installed tokenizer.')
-  if(!options.encoder&&((dit&&f.dit_encoder.value!=='ms2')||keys.some(x=>x.id==='flash-audiotok-lm')))problems.push('Audio encoder missing. Run Setup.bat.')
+  if(!options.encoder&&((dit&&f.dit_encoder.value==='acespec')||keys.some(x=>x.id==='flash-audiotok-lm')))problems.push('Audio encoder missing. Run Setup.bat.')
   if(lm&&!options.lm||dit&&!options.dit)problems.push('Flash model missing. Run Setup.bat.')
   if(list.some(x=>state.jobs.some(j=>j.toLowerCase()===x[0].toLowerCase())))problems.push('That run name is taken.')
   const required=5+keys.length*((lm?4:0)+(dit?(f.dit_merge.checked?7:1):0))
@@ -92,7 +92,7 @@ function bindTraining(options){
   $('#split').textContent=tracks?`${train} training · ${held} validation · ${tracks.length-train-held} excluded`:'Checking tracks…'
   $('#jobCount').textContent=list.length+(list.length===1?' job':' jobs')
   $('#jobPlan').innerHTML=list.map(([name,t,r,e],i)=>`<div class="jobRow"><span>${i+1}</span><div><strong>${esc(name)}</strong><p>${t} · Rank ${esc(r)} · Up to ${esc(e)} epochs</p></div></div>`).join('')
-  $('#planFacts').innerHTML=line('Adapter format','LoRA')+(dit?line('Latent encoder',f.dit_encoder.value==='ms2'?'MS2':'AceSpec V2'):'')+line('Disk allowance',required+' GiB')+line('Free now',state.free+' GiB')+line('Audio samples',lm&&f.samples.checked?'Enabled':'Off')
+  $('#planFacts').innerHTML=line('Adapter format','LoRA')+(dit?line('Latent encoder',f.dit_encoder.value==='luni'?'Luni':f.dit_encoder.value==='ms2'?'MS2':'AceSpec V2'):'')+line('Disk allowance',required+' GiB')+line('Free now',state.free+' GiB')+line('Audio samples',lm&&f.samples.checked?'Enabled':'Off')
   $('#planIssues').innerHTML=problems.length?problems.map(esc).join('<br>'):held===0?'Without validation tracks, early stopping and refitting are off.':''
   form.querySelector('[type=submit]').disabled=!!problems.length||!tracks
   $('#afterJob').textContent=state.queue.hold?'Queue on hold. Resume from Monitor.':state.job.action?'Jobs wait for the GPU. '+(state.queue.pending.length+1)+' ahead.':'Jobs run one at a time on this PC.'
@@ -132,7 +132,7 @@ function bindTraining(options){
   for(let x of form.elements)if(x.willValidate&&!x.validity.valid){let b=x.closest('details');if(b)b.open=true;x.reportValidity();return}
   plan=data()
   const result=await api('train/preview',plan)
-  $('#previewRuns').innerHTML=`<p>${esc(plan.dataset)} · ${result.free_required} GiB disk allowance</p>`+result.runs.map(r=>line(esc(r.name),r.target+(r.target==='DiT'?(plan.dit_encoder==='ms2'?' · MS2':' · AceSpec V2'):'')+' · Rank '+r.rank)).join('')+`<p>${plan.sample_every||plan.sample_end||plan.sample_base?'Audio sampling enabled.':'No audio will be generated.'} Jobs will use a snapshot of the current dataset.</p>`
+  $('#previewRuns').innerHTML=`<p>${esc(plan.dataset)} · ${result.free_required} GiB disk allowance</p>`+result.runs.map(r=>line(esc(r.name),r.target+(r.target==='DiT'?(plan.dit_encoder==='luni'?' · Luni':plan.dit_encoder==='ms2'?' · MS2':' · AceSpec V2'):'')+' · Rank '+r.rank)).join('')+`<p>${plan.sample_every||plan.sample_end||plan.sample_base?'Audio sampling enabled.':'No audio will be generated.'} Jobs will use a snapshot of the current dataset.</p>`
   modal.showModal()
  }
  $('#backPlan').onclick=()=>modal.close()
@@ -173,6 +173,7 @@ function bindTraining(options){
   try{
    if(file.size>50000)throw Error()
    const {version,settings:d}=JSON.parse(await file.text())
+   if(d.dit_encoder==='luni'&&!state.components?.luni)throw Error()
    if(d.dit_encoder==='ms2'&&!state.components?.ms2)throw Error()
    if(version!==1||!['lm','dit','both'].includes(d.target)||!Array.isArray(d.tokenizers)||!d.tokenizers.length||!d.tokenizers.every(id=>options.tokenizers.some(x=>x.ready&&x.id===id)))throw Error()
    const fields=new Set([...form.elements].map(x=>x.name))

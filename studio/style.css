@@ -56,3 +56,9 @@
 .renderTimes{margin-top:16px;border-top:1px solid var(--border);padding-top:14px;color:var(--quiet);gap:10px}
 .renderTimes b{font-weight:550;margin-left:5px;color:var(--ink)}.renderCard .renderHint{font-size:12px;margin-top:12px}
 @media(max-width:530px){.renderStages{font-size:11px}.renderPct{font-size:22px}.renderTimes{font-size:12px}.renderCard .between:first-child>div:first-child{max-width:70%}}
+
+.gpuQueue{min-width:0;margin:12px 0 18px}.gpuQueue details[open]{max-height:360px;overflow:auto}.gpuQueue details{margin-top:14px}.gpuQueue summary{cursor:pointer;color:var(--quiet)}
+.queueItem{display:grid;grid-template-columns:78px minmax(0,1fr) auto;align-items:center;gap:14px;border-top:1px solid var(--border);padding:14px 0 6px;margin-top:10px;overflow-wrap:anywhere}
+.queueItem>span{font-size:12px;font-weight:650;color:var(--quiet)}.queueItem.active>span,.queueItem.success>span{color:var(--live)}.queueItem.waiting>span{color:var(--cool)}.queueItem.issue>span{color:var(--key)}
+.queueItem p{font-size:12px;color:var(--quiet);margin:5px 0 0}.queueItem strong{font-size:14px}
+@media(max-width:700px){.queueItem{grid-template-columns:60px minmax(0,1fr);gap:10px}.queueItem .row{grid-column:2}}
