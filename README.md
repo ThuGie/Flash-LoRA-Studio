@@ -34,6 +34,12 @@ Test machine — Windows 11, RTX 2080 Ti (11 GB), 32 GB RAM. Allow **50 GB free*
 
 ![Reviewing the training queue](docs/queue.png)
 
+## Follow a generation
+
+**Generate** and **Monitor** show elapsed time, token speed, progress and an estimated finish time. Studio learns stage timings from up to eight recent local renders. On a first run it can estimate the music stage before it has enough data for a whole-song estimate. Hissyfilter shows its own progress after the WAV is saved.
+
+![Generation progress in Monitor](docs/render-progress.png)
+
 ## Optional tools
 
 Open **Settings** in Studio and choose the tools you want. Downloads run one at a time while the training queue is idle. No extra scripts or restart are needed.

@@ -122,7 +122,22 @@ def filter_audio(src,dest,strength,model=None,device='cuda'):
     if model is None:model=load('hissyfilter',device)
     with torch.inference_mode():
         x=torch.from_numpy(audio.T.copy()).to(device)
-        y=model.apply(x,strength=strength,chunk_s=5)
+        # Count completed filter windows without changing the model's overlap or arithmetic.
+        import math
+        marker=Path(dest).with_suffix('.progress')
+        count=max(1,math.ceil((x.shape[-1]-2*sr)/(3*sr)))
+        original=model.filter_audio
+        completed=0
+        def report(*args,**kwargs):
+            nonlocal completed
+            result=original(*args,**kwargs)
+            completed+=1
+            if device=='cuda':torch.cuda.synchronize()
+            marker.write_text(f'{completed} {count}')
+            return result
+        model.filter_audio=report
+        try:y=model.apply(x,strength=strength,chunk_s=5)
+        finally:model.filter_audio=original
         if y.shape!=x.shape or not torch.isfinite(y).all():raise ValueError('Invalid audio')
         peak=y.abs().max().item()
         if not peak:raise ValueError('Silent output')

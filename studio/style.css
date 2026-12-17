@@ -48,3 +48,11 @@
 @media(max-width:530px){.stages{gap:10px}.stages>div{display:block}.stages span{display:block;margin-top:5px}}
 .extra{padding:18px 0;border-top:1px solid var(--border)}.extra:last-child{padding-bottom:0}.extra p{margin:8px 0 12px}.extra .file{overflow-wrap:anywhere}
 .versions button[aria-pressed=true]{color:var(--key);border-color:var(--key)}.audition{gap:12px}.audition .row{align-items:end;gap:8px}.audition audio{min-width:0;width:100%}
+
+.renderCard{margin-bottom:18px;font-variant-numeric:tabular-nums}
+.renderCard p{margin:6px 0 0}.renderPct{font-size:30px;font-weight:600;color:var(--key)}
+.renderCard progress{height:10px;width:100%;margin:16px 0 8px}
+.renderStages,.renderTimes{display:flex;justify-content:space-between;font-size:13px;gap:6px}
+.renderTimes{margin-top:16px;border-top:1px solid var(--border);padding-top:14px;color:var(--quiet);gap:10px}
+.renderTimes b{font-weight:550;margin-left:5px;color:var(--ink)}.renderCard .renderHint{font-size:12px;margin-top:12px}
+@media(max-width:530px){.renderStages{font-size:11px}.renderPct{font-size:22px}.renderTimes{font-size:12px}.renderCard .between:first-child>div:first-child{max-width:70%}}

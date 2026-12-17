@@ -8,7 +8,7 @@ R=Path(__file__).resolve().parents[1]
 os.chdir(R)
 sys.path.insert(0,str(R/'trainer-v4'))
 from backend import captioner,paths
-import components
+import components,render_progress
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 lock=threading.RLock()
 D=R/'studio/library'
@@ -144,6 +144,7 @@ def upload(n:str,files:list[UploadFile]):
 
 
 proc=None
+render_job=None
 current={}
 def external():
     for item in psutil.process_iter(['name','cmdline']):
@@ -161,12 +162,13 @@ def idle():
     check(not active(),'GPU job already active. Wait for it to finish.')
     check(shutil.disk_usage(R).free>5*2**30,'Free at least 5 GiB first')
 def start(action,n,path=''):
-    global proc,current
+    global proc,current,render_job
     with lock:
         idle()
         current=dict(action=action,name=n)
         with open('logs/studio.txt','w',encoding='utf8') as f:
             proc=subprocess.Popen([sys.executable,'-X','utf8','-u','studio/worker.py',action,n,str(path)],stdout=f,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW)
+        render_job=(Path(path),time.time(),proc,action,n) if action in ('Generating','Filtering') else None
         return current
 PRESETS={'flash-audiotok-lm':'HoppouAI LM','flash-audiotok-v1':'HoppouAI v1','wannabe-v3':'Wannabe V3'}
 SUFFIX={'flash-audiotok-lm':'LM','flash-audiotok-v1':'FlashV1','wannabe-v3':'WannabeV3'}
@@ -414,7 +416,9 @@ def status(n:str=''):
         matches=re.findall(r'(?:Vocal extraction|Separated) (\d+) %',tail(log))
         if initial and time.time()-log.stat().st_mtime>240:continue
         stem_progress.append(dict(track=info['song']['name'],device=info['device'],model=info.get('method','demucs'),percent=int(matches[-1]) if matches else 0))
-    return dict(components=components.ready(),selected=n,dit_models=[p.parent.parent.name for p in J.glob('*/merged/ready.json')],queue=queue_state(),presets=PRESETS,stem_progress=stem_progress,job=running,last=current,exit=proc.poll() if proc else None,paused=(w/'pause').exists() or (w/'dit/pause').exists(),gpu=gpu,ram=psutil.virtual_memory().percent,free=round(shutil.disk_usage(R).free/2**30,1),jobs=jobs(),config=cfg,datasets=[p.parent.name for p in D.glob('*/tracks.json')],tracks=len(read(tracksfile)) if n else 0,events=rows[-5000:],captioner=captioner.installed(),download=round(100*captioner.fetched_bytes()/captioner.total_bytes()),log=tail(R/'logs'/('analyzer.txt' if running.get('action')=='Analyzing' and proc is None else 'run.txt' if running.get('action')=='External run' or (not current and w==R) else 'studio.txt')))
+    job=render_job
+    progress=render_progress.report(job[0],job[1],job[2].poll(),job[3],job[4]) if job else None
+    return dict(render_progress=progress,components=components.ready(),selected=n,dit_models=[p.parent.parent.name for p in J.glob('*/merged/ready.json')],queue=queue_state(),presets=PRESETS,stem_progress=stem_progress,job=running,last=current,exit=proc.poll() if proc else None,paused=(w/'pause').exists() or (w/'dit/pause').exists(),gpu=gpu,ram=psutil.virtual_memory().percent,free=round(shutil.disk_usage(R).free/2**30,1),jobs=jobs(),config=cfg,datasets=[p.parent.name for p in D.glob('*/tracks.json')],tracks=len(read(tracksfile)) if n else 0,events=rows[-5000:],captioner=captioner.installed(),download=round(100*captioner.fetched_bytes()/captioner.total_bytes()),log=tail(R/'logs'/('analyzer.txt' if running.get('action')=='Analyzing' and proc is None else 'run.txt' if running.get('action')=='External run' or (not current and w==R) else 'studio.txt')))
 @app.get('/files')
 def inventory():
     return [dict(tokenizer=PRESETS.get(read(J/k.split('/')[1]/'configs/training.json').get('tokenizer','flash-audiotok-lm'),'Other') if k.startswith('projects/') else 'HoppouAI LM',trigger=read(J/k.split('/')[1]/'configs/training.json').get('trigger','') if k.startswith('projects/') else '',filtered=filtered(p) if p.name=='music.wav' else [],id=k,size=p.stat().st_size,date=p.stat().st_mtime,settings=read(p.parent/'settings.json') if p.suffix=='.wav' and (p.parent/'settings.json').exists() else None) for k,p in files().items()]

@@ -66,6 +66,10 @@ function chart(id,series,unit,empty){
  c.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();index=Math.max(0,Math.min(xs.length-1,index+(e.key==='ArrowLeft'?-1:1)));draw(xs[index])}}
 }
 function monitor(){
+ if(state.render_progress&&(!state.jobs.length||state.job.action==='Generating'||state.job.action==='Filtering')){
+  $('#overview').innerHTML=queueCard(state)
+  return
+ }
  if(!state.jobs.length){
   if($('#log'))$('#log').textContent=state.log
   const activity=state.job.action||state.last?.action
@@ -100,7 +104,7 @@ function monitor(){
  const rendering=active&&s.log.trim().split('\n').at(-1)?.includes(' | ')&&s.log.includes('pipeline |')
  let status=rendering?(k?'Rendering sample':'Rendering baseline'):done?'Completed':s.paused?(active?'Pause requested':'Paused'):active?(k?'Training':'Preparing'):'Idle'
  let controls=s.job.action==='Training'&&active?(s.config.dit_only?(s.paused?btn('resume','Continue DiT','play'):btn('pause','Pause DiT','pause')):btn('pause','Pause after epoch','pause')):!s.job.action&&(!done||s.paused)?btn('resume','Resume','play'):''
- const showJob=s.job.action&&!['Training','External run'].includes(s.job.action)||s.exit||s.log.includes('pipeline |')
+ const showJob=!s.render_progress&&(s.job.action&&!['Training','External run'].includes(s.job.action)||s.exit||s.log.includes('pipeline |'))
  const logMessage=s.log.trim().split('\n').at(-1)?.slice(-200)
  $('#overview').innerHTML=`${showJob?`<section class="panel"><div class="between"><h2>${esc(s.exit?'Job failed':s.job.action==='External run'?'Rendering samples':s.job.action||'Last job')}</h2>${btn('page:Library','Open library','folder-open','compact')}</div><p class="file">${esc(logMessage)}</p></section>`:''}<section class="panel"><div class="between"><h2>${esc(run)} · ${esc(state.presets[state.config?.tokenizer||'flash-audiotok-lm'])} <span class="muted">/ ${fin?'All songs':refit||val.length?'Validation run':'Training'}</span></h2><div class="row"><span class="${active||done?'good':'muted'} dot">${status}</span>${controls}</div></div>
  ${phases}<div class="stats">${stat('Epoch',(last?.epoch??'—')+' <span class="muted">/ '+(fin?best||s.config.epochs:s.config.epochs)+'</span>') }${stat('Optimizer step',k+' <span class="muted">/ '+(total||'—')+'</span>')}${stat(s.config.dit_only?'DiT flow loss':'Music loss',last?.loss.toFixed(4)??'—')}${stat('Time left in phase',done?'Finished':active&&total&&k>=total?'Finishing':active&&eta?'~'+time(eta):active?'Estimating…':'—')}</div>
@@ -150,7 +154,7 @@ async function datasets(){
 function generate(){
  const v=draft?.options||{},m=v.sampling?.music||{},ad=files.filter(f=>f.id.endsWith('safetensors'))
  const selected=chosen||''; const activeAdapter=ad.find(x=>x.id===selected)
- return title('Generate','Compare adapters with the same seed, caption and lyrics.')+`<form id="render" class="grid"><div class="stack"><section class="panel stack"><h2>Song</h2>${area('Description','caption',v.caption??'Acoustic folk, clear lead vocal, fingerpicked guitar and brushed drums',4)}${check('Instrumental','instrumental',v.lyrics==='[Instrumental]')}${area('Custom lyrics','lyrics',v.lyrics==='[Instrumental]'?'':v.lyrics??'[Verse]\nUnderneath the station clock\nI can hear the last train home',10)}<div class="fields">${num('Duration (seconds)','duration',v.duration??30,10,600)}${num('Seed','seed',v.seed??42,0,2147483647)}${input('BPM · optional','bpm',v.bpm??'','min=1 max=300','number')}${input('Key · optional','keyscale',v.keyscale??'','placeholder="C minor"')}${input('Beats per bar','timesignature',v.timesignature??'','placeholder="4"')}${input('Vocal language','language',v.language??'','placeholder="no, en, is…" pattern="[a-z]{2,3}"')}</div></section></div>
+ return title('Generate','Compare adapters with the same seed, caption and lyrics.')+`<div id="renderProgress" hidden></div><form id="render" class="grid"><div class="stack"><section class="panel stack"><h2>Song</h2>${area('Description','caption',v.caption??'Acoustic folk, clear lead vocal, fingerpicked guitar and brushed drums',4)}${check('Instrumental','instrumental',v.lyrics==='[Instrumental]')}${area('Custom lyrics','lyrics',v.lyrics==='[Instrumental]'?'':v.lyrics??'[Verse]\nUnderneath the station clock\nI can hear the last train home',10)}<div class="fields">${num('Duration (seconds)','duration',v.duration??30,10,600)}${num('Seed','seed',v.seed??42,0,2147483647)}${input('BPM · optional','bpm',v.bpm??'','min=1 max=300','number')}${input('Key · optional','keyscale',v.keyscale??'','placeholder="C minor"')}${input('Beats per bar','timesignature',v.timesignature??'','placeholder="4"')}${input('Vocal language','language',v.language??'','placeholder="no, en, is…" pattern="[a-z]{2,3}"')}</div></section></div>
  <div class="stack"><section class="panel stack"><h2>Adapter</h2><label>Audio renderer<select name="dit"><option value="">Original Flash DiT</option>${(state.dit_models||[]).map(k=>`<option value="${esc(k)}" ${(draft?.dit??selectedDit)===k?'selected':''}>${esc(k)}</option>`).join('')}</select></label><label>LM adapter<select name="adapter"><option value="">Original Flash LM</option>${ad.map(f=>`<option value="${esc(f.id)}" ${selected===f.id?'selected':''}>${esc(f.tokenizer)} · ${esc(f.id.split('/').pop())}</option>`).join('')}</select></label><p id="triggerInfo">${activeAdapter?.trigger?'Trigger · '+esc(activeAdapter.trigger):'Use either component independently or pair both.'}</p><button type="button" id="insertTrigger" ${activeAdapter?.trigger?'':'hidden'}>Insert trigger in description</button>${num('LM strength','scale',draft?.adapter?.scale??1,0,2,.01)}<div id="busy"></div>${submit('Generate audio','audio-lines')}</section>
  <section class="panel stack"><h2>Sampling</h2>${state.components?.hissyfilter?drop('Hissyfilter · save an extra WAV','hissyfilter',[['0','Off'],['0.5','0.5× · Gentle'],['1','1.0× · Standard'],['1.5','1.5× · Strong']],'0'):btn('settings','Get Hissyfilter','download','compact')}<div class="fields">${select('Sampler','sampler',['midpoint','euler','ab3'],v.sampler)}${num('Steps','steps',v.steps??16,1,100)}${num('CFG','cfg_scale',v.cfg_scale??1,1,20,.1)}${num('Temperature','temperature',m.temperature??1,.05,2,.01)}${num('Top K','top_k',m.top_k??100,1,1000)}${num('Top P','top_p',m.top_p??.95,.01,1,.01)}${num('Repetition penalty','penalty',m.penalty??1.2,1,2,.01)}${num('Penalty window','window',m.window??50,0,100)}</div>${check('Generate ABC score first','abc',v.abc)}</section></div></form>`
 }
@@ -194,7 +198,7 @@ async function show(next){
  $('nav').innerHTML=Object.entries(nav).map(([k,i])=>btn('page:'+k,k,i,page===k?'active':'')).join('')
  $('#crumb').textContent='ACE Music V1 Flash   /   '+page
  if(page==='Monitor'){
- view.innerHTML=title('Run monitor','Live training metrics from this computer.',`<select aria-label="Run" id="run">${opt(state.jobs,run)}</select>`+btn('page:Training','New run','plus','primary'))+'<div id="overview" class="stack"></div><details class="panel pad"><summary>Process log</summary><pre id="log"></pre></details>'
+ view.innerHTML=title('Run monitor','Live generation and training progress.',`<select aria-label="Run" id="run">${opt(state.jobs,run)}</select>`+btn('page:Training','New run','plus','primary'))+'<div id="renderProgress" hidden></div><div id="overview" class="stack"></div><details class="panel pad"><summary>Process log</summary><pre id="log"></pre></details>'
  monitor()
  }else if(page==='Datasets')await datasets()
  else if(page==='Stems'&&state.components?.stems===false)view.innerHTML=title(extras.stems[0],extras.stems[1],btn('settings','Install in Settings','download','primary'))
@@ -231,7 +235,39 @@ function toolCards(){
  }).join('')+(locked?'<p>Downloads are available when the current job and queue finish.</p>':'')
  if(box.dataset.last!==html){box.innerHTML=html;box.dataset.last=html;icons()}
 }
+function paintRender(){
+ const box=$('#renderProgress')
+ if(!box)return
+ const r=state.render_progress
+ if(r&&r.id&&box.dataset.job===r.id&&!r.failed){
+  r.percent=Math.max(r.percent,Number(box.dataset.percent)||0)
+ }
+ if(r){box.dataset.job=r.id||'';box.dataset.percent=r.percent}
+ box.hidden=!r
+ if($('#run'))$('#run').hidden=!state.jobs.length||!!(r&&state.job.action)
+ if(!r)return
+ const names=['Plan','Music','DiT','Decode',r.filtering?'Filter':'Save']
+ const stage=['Preparing song','Generating music','Rendering audio','Decoding waveform',r.filter_running?'Reducing hiss':'Saving audio'][r.phase]
+ const detail=r.failed?'See the process log in Monitor.':r.finished?'Ready to play in Library':r.filter_running?
+   (r.chunk_count?r.chunks+' / '+r.chunk_count+' filter windows':'Loading Hissyfilter'):
+   r.phase===1?r.current.toLocaleString()+' / '+r.total.toLocaleString()+' tokens'+(r.rate?' · '+r.rate+' tokens/s':''):
+   r.phase===2?r.steps+' sampling steps · '+r.duration+'s song':r.phase===3?'Converting to stereo audio':r.phase===0?'Loading models and planning the arrangement':'Writing the original WAV'
+ const eta=r.eta||r.music_eta
+ const label=r.eta?(r.filtering&&!r.filter_running?'Original WAV in':'Remaining'):r.music_eta?'Music stage left':'Remaining'
+ const end=r.finished||r.failed
+ const estimate=eta?'~'+time(eta):'Estimating…'
+ const finish=eta?new Date(Date.now()+eta*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):''
+ const head=r.failed?'Job failed':r.finished?'Audio ready':stage
+ box.innerHTML=`<section class="panel renderCard">
+ <div class="between"><div><h2>${head}</h2><p>${esc(detail)}</p></div><div class="renderPct">${end?'':r.calibrated?'~':'≈'}${r.percent}%</div></div>
+ <progress aria-label="Estimated audio progress" value="${r.percent}" max="100"></progress>
+ ${r.standalone?'':`<div class="renderStages">${names.map((n,i)=>`<span class="${r.finished||i<r.phase?'good':i===r.phase?'key':'muted'}">${i<r.phase||r.finished?'✓ ':''}${n}</span>`).join('')}</div>`}
+ <div class="between renderTimes"><span>Elapsed <b>${time(r.seconds)}</b></span>
+ ${end?r.finished?btn('page:Library','Open Library','folder-open','compact'):'':`<span>${label} <b>${estimate}</b></span>${finish?`<span>${r.eta?(r.filtering&&!r.filter_running?'WAV ready':'Finish'):'Stage ends'} <b>~${finish}</b></span>`:''}`}</div>
+ ${end?'':`<p class="renderHint">${r.filter_running?'Based on processed audio windows.':r.calibrated?'Estimated from local renders and live progress.':'Overall progress is approximate. Full timing becomes available after a completed render.'}${r.filtering&&!r.filter_running?' Hissyfilter runs after the original WAV.':''}</p>`}</section>`
+}
 function chromeUI(){
+ paintRender()
  toolCards()
  if($('#stemProgress'))$('#stemProgress').innerHTML=(state.stem_progress||[]).map(r=>'<div class="panel"><h2>'+esc(r.track)+' · Processing</h2>'+meter(r.model==='roformer'?'BS-RoFormer 1297':'HDemucs',r.device.toUpperCase()+' · '+r.percent+'%',r.percent)+'<p>Listen below once this export finishes.</p></div>').join('')
  let g=state.gpu,a=state.job.action
@@ -267,7 +303,7 @@ async function refresh(){
  if(page==='Stems'&&old.stem_progress?.length&&!s.stem_progress?.length){await show('Stems');toast('Stem list refreshed')}if(old.job.action&&!s.job.action){toast(s.exit?'Job failed. See the monitor log.':'Job finished',!!s.exit);if(!dirty&&['Settings','Library','Datasets','Stems'].includes(page))await show(page)}
  chromeUI();if(page==='Monitor')monitor()
 }
-async function tick(){try{await refresh()}catch(e){$('#connection').textContent='Disconnected · Retrying';console.error(e)}finally{setTimeout(tick,1000*Number(localStorage.interval||10))}}
+async function tick(){try{await refresh()}catch(e){$('#connection').textContent='Disconnected · Retrying';console.error(e)}finally{setTimeout(tick,1000*(state?.render_progress&&state.job.action?3:Number(localStorage.interval||10)))}}
 document.onclick=async e=>{
  if(e.target.id==='insertTrigger'){
  const tr=files.find(x=>x.id===$('[name=adapter]').value)?.trigger,field=$('[name=caption]')

@@ -53,6 +53,7 @@ elif action=='Generating':
     execute('.infer','studio/render.py',str(w))
     strength=read(w).get('hissyfilter',0)
     if strength:
+        w.with_suffix('.filtering').touch()
         src=next((R/'output/samples'/('studio-'+w.stem[-10:])).glob('*/music.wav'))
         execute('.venv','studio/flash_tools.py',str(src),str(src.with_name(f'hissy-{strength}.wav')),str(strength))
 print('Finished',action,n)
