@@ -36,6 +36,8 @@ Test machine — Windows 11, RTX 2080 Ti (11 GB), 32 GB RAM. Allow **50 GB free*
 
 ## Follow a generation
 
+Hover over a setting or tap **?** for help. Choose one **LM LoRA** and one **DiT model / merged LoRA** independently. The summary shows both active choices.
+
 Enter an optional **Song title** in **Generate** or rename an existing song in **Library**. Downloads use the title. Select **Save MP3 too** to keep a 320 kbps MP3 alongside each WAV, including Hissyfilter versions. Download either format from **Library**.
 
 Songs and training runs share a GPU queue. **Monitor** shows the active job, waiting order, and history. Move a waiting song up or remove it. **Hold next job** lets the current job finish.
@@ -52,7 +54,7 @@ Open **Settings** in Studio and choose the tools you want. Downloads run one at 
 
 - **[MS2](https://huggingface.co/mcnameface/ACE-Music-v1-Flash-MS2-Latent-Encoder)** (164 MB) is an alternative to AceSpec V2. In **Training**, select DiT or Both, then choose the latent encoder. Each encoder has a separate cache. Existing adapters stay unchanged.
 - **[Luni Studio](https://huggingface.co/Luni/ACE-Music-V1-Flash-Studio)** (263 MB) adds SpecEncoder 4096 for DiT training and SpecRefiner for high-frequency filtering. Choose a filter in **Generate** or **Library** to keep a separate copy. Includes [pinned upstream Python code](https://github.com/LumiWasTaken/ACE-Music-V1-Flash/tree/73122164f13e604d26b23786e56cd75ad4600e66/acemusic/studio) verified by SHA-256.
-- **[LvW Music f4](https://huggingface.co/Lucasgitguy-co/LvW-Music-f4)** (5.88 GB) is a preview renderer. Select it under **Audio renderer** to use four Euler steps. You can keep your LM LoRA. Switch back to your merged DiT for a full comparison.
+- **[LvW Music f4](https://huggingface.co/Lucasgitguy-co/LvW-Music-f4)** (5.88 GB) is a preview renderer. Select it under **DiT model / merged LoRA** to use four Euler steps. You can keep your LM LoRA. Switch back to your merged DiT for a full comparison.
 - **[King Balance](https://huggingface.co/longyu1315/king-balance-preview)** and **[King Diverse](https://huggingface.co/longyu1315/king-diverse-preview)** (3.9 GB each) are optional language models for generation. In **Generate**, choose a base LM, an optional LM LoRA and your audio renderer. King disables ABC. Training still uses Flash. Keep Studio and its models on one drive that supports hard links, such as NTFS.
 - **[Hissyfilter](https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter)** (1 MB) is off by default. In **Generate**, choose a strength to save a second WAV. In **Library**, create versions from the original 48 kHz stereo WAV and switch between them at the same playback position. Try 0.5× for a gentle correction or 1.0× to start. 1.5× is stronger.
 

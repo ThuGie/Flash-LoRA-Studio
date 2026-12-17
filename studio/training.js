@@ -5,7 +5,7 @@ const trainProfiles={
  capacity:{epochs:40,rank:64,alpha:64,lr:.00005,dropout:.05,accum:2,limit:6144,patience:4,save_every:8,shorten:.25}
 }
 const trainTargets=[['lm','mic-2','LM only','Voice, melody and style'],['dit','audio-lines','DiT only','Tone and texture'],['both','layers','Both','Two separate LoRAs']]
-const drop=(l,k,choices,v)=>`<label>${l}<select name="${k}">${choices.map(([id,n])=>`<option value="${esc(id)}" ${id===v?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`
+const drop=(l,k,choices,v)=>`<label>${helpLabel(l,k)}<select name="${k}">${choices.map(([id,n])=>`<option value="${esc(id)}" ${id===v?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`
 const fold=(t,body,open=false)=>`<details class="fold" ${open?'open':''}><summary>${t}</summary><div class="fields">${body}</div></details>`
 const memoryFields=prefix=>drop('Gradient checkpointing',prefix+'checkpointing',[['auto','Adaptive'],['full','Full · minimum memory']],'auto')+num('Adaptive margin (GiB)',prefix+'margin',2.5,1,8,.25)
 async function training(){
@@ -22,7 +22,7 @@ async function training(){
  ${trainTargets.map(([id,i,t,desc])=>`<label><input type="radio" name="target" value="${id}" ${id==='lm'?'checked':''}>${icon(i)}<strong>${t}</strong><span>${desc}</span></label>`).join('')}</fieldset>
  <div class="fields">${select('Dataset','dataset',state.datasets,dataset)}${input('Run name','name','','required maxlength="43" pattern="[A-Za-z0-9][A-Za-z0-9 _\\-]*" placeholder="e.g. Winter sessions"')}
  <div id="split" class="wide muted" aria-live="polite"></div>
- <label class="wide">Audio tokenizer<select name="tokenizer">${options.tokenizers.map(x=>`<option value="${x.id}" ${!x.ready?'disabled':''} ${starting===x.id?'selected':''}>${esc(x.label)}${!x.ready?' · unavailable':''}</option>`).join('')}<option value="all" ${tok.length===3?'':'disabled'}>Compare all three</option><option value="subset">Choose multiple…</option></select></label>
+ <label class="wide">${helpLabel('Audio tokenizer','tokenizer')}<select name="tokenizer">${options.tokenizers.map(x=>`<option value="${x.id}" ${!x.ready?'disabled':''} ${starting===x.id?'selected':''}>${esc(x.label)}${!x.ready?' · unavailable':''}</option>`).join('')}<option value="all" ${tok.length===3?'':'disabled'}>Compare all three</option><option value="subset">Choose multiple…</option></select></label>
  <div id="tokList" class="wide row" hidden>${tok.map(x=>`<label class="row"><input type="checkbox" class="pickTok" value="${x.id}" checked>${esc(x.label)}</label>`).join('')}</div>
  <p class="wide" id="tokHint"></p>
  <div id="triggerWrap">${input('Trigger phrase','trigger',dataset,'required maxlength=96')}</div>${num('Training seed','seed',42,0,2147483647)}</div></section>

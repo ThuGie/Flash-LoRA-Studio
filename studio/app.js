@@ -13,11 +13,136 @@ const opt=(a,k)=>a.map(x=>`<option ${x===k?'selected':''}>${esc(x)}</option>`).j
 const btn=(a,t,i='',cl='')=>`<button type="button" class="${cl}" data-action="${a}">${i?icon(i):''}${t}</button>`
 const title=(t,p='',a='')=>`<div class="title"><div><h1>${esc(t)}</h1><p>${esc(p)}</p></div><div class="row">${a}</div></div>`
 const line=(a,b)=>`<div class="line between"><span class="muted">${a}</span><span>${esc(b)}</span></div>`
-const input=(label,k,v='',attrs='',type='text')=>`<label>${label}<input type="${type}" name="${k}" value="${esc(v)}" ${attrs}></label>`
+const fieldHelp={
+ dit:'The DiT turns music tokens into audio. Original Flash uses the stock renderer. A merged DiT applies your trained sound. LvW Music f4 replaces that renderer with a four-step Euler preview. You can keep your LM LoRA.',
+ lm_base:'The language model creates the music tokens for the song. Flash supports an optional ABC score. King Balance and King Diverse are alternate interpretations of the same prompt and require ABC off.',
+ adapter:'An LM LoRA changes how the language model interprets your lyrics and style. Select No LM LoRA to hear the chosen base LM. The audio renderer stays selected independently.',
+ scale:'How strongly to apply the LM LoRA. Start at 1. Set 0 to bypass it. Higher values can exaggerate the learned style or introduce artifacts.',
+ sampler:'The solver used by the DiT. Euler uses one evaluation per step. Midpoint uses more computation. AB3 uses previous steps. LvW requires Euler.',
+ steps:'Number of steps used to render audio. More steps take longer and may change the sound. LvW is trained for exactly four.',
+ cfg_scale:'Guidance strength for audio rendering. Higher values can emphasize conditioning but may introduce distortion.',
+ temperature:'Higher values make token choices more varied. Lower values make the model favor likely choices.',
+ top_k:'Limits each draw to the K most likely tokens. Smaller values narrow the choices.',
+ top_p:'Keeps likely tokens until their combined probability reaches this fraction. Set 1 to remove this cutoff.',
+ penalty:'Reduces the chance of repeating recent tokens. A value of 1 leaves their scores unchanged.',
+ window:'Number of recent tokens considered by the repetition penalty.',
+ abc:'Generate a written music score before generating the audio tokens. This adds time and is available with the Flash LM only.',
+ hissyfilter:'Keep the original WAV and make a filtered copy. Hissyfilter reduces hiss at the chosen strength. Luni SpecRefiner processes high frequencies. Compare them in Library.',
+ save_mp3:'Keep the WAV and also encode a 320 kbps MP3 for each version, including a filtered copy if selected.',
+ song_title:'Used in the queue, Library and download filenames. You can rename the song later. The title is separate from the prompt.',
+ seed:'A starting number for randomness. Keep it fixed to compare settings. Different models may still produce different results.',
+ duration:'Target length in seconds. Longer songs take more time to generate.',
+ caption:'Describe the genre, instruments, mood and voice. Include the trigger phrase if your LoRA was trained with one.',
+ lyrics:'Enter the words to sing. Section names such as [Verse] and [Chorus] help organize the song.',
+ instrumental:'Generate without sung lyrics. This does not separate stems from an existing recording.',
+ bpm:'Tempo in beats per minute. For example, 120 means two beats per second.',
+ timesignature:'The beat grouping in each bar, such as 4/4 for four quarter-note beats.',
+ keyscale:'The musical key and scale, such as B minor or C major.',
+ language:'Choose the language of the lyrics to guide pronunciation.',
+ tokenizer:'Converts training recordings into music tokens. Compare multiple tokenizers to train separate adapters from the same dataset.',
+ trigger:'A phrase associated with the learned sound. Use the same phrase in your generation description.',
+ profile:'Applies a starting set of LM training values. Higher ranks use more memory and can learn more detail, including unwanted details.',
+ rank:'The number of low-rank dimensions in each adapted layer. Higher rank increases capacity, memory use and file size.',
+ alpha:'Scales the LoRA update relative to its rank. Matching alpha to rank gives a scaling factor of 1 for standard LoRA.',
+ epochs:'Maximum passes through the training dataset. Validation can stop training earlier.',
+ lr:'Controls the size of weight updates. Too high can destabilize training, while too low may learn slowly.',
+ checkpointing:'Full recomputes more activations to save GPU memory. Adaptive adjusts recomputation to fit available memory and may run faster.',
+ margin:'GPU memory reserved as headroom in adaptive mode. Increase it if you run out of memory.',
+ dit_encoder:'Turns recordings into latent targets for DiT training. AceSpec is the default, MS2 targets bass correction and Luni uses SpecEncoder 4096. Each uses a separate cache.',
+ dit_window:'Seconds of audio per DiT training excerpt. Longer excerpts use more memory.',
+ dit_scale:'Strength used when combining the trained DiT LoRA with the base renderer. A value of 1 applies the full update.',
+ dit_merge:'Build a renderer you can select in Generate. The original Flash DiT stays available.',
+ dit_language:'Language code to use when a recording has no vocal language set.',
+ dropout:'Randomly skips a fraction of LoRA inputs during training to reduce overfitting.',
+ accum:'Number of microbatches combined before each optimizer update. Higher values increase the effective batch size.',
+ limit:'Maximum token length per training example. A smaller limit reduces memory use and can shorten excerpts.',
+ patience:'How long to wait for validation to improve before stopping training.',
+ schedule:'How the learning rate changes during training after warmup.',
+ warmup:'Fraction of training used to raise the learning rate gradually. For example, 0.05 means 5%.',
+ decay:'Regularization that discourages large weights during training.',
+ clip:'Limits the gradient norm to reduce unusually large updates.',
+ save_every:'How often to save training checkpoints, measured in epochs. More frequent saves use more disk space.',
+ refit:'After validation picks an epoch count, train again using all songs, including the validation set.',
+ lyrics_mode:'Select how often lyrics are included in training examples.',
+ shorten:'Chance of using a shortened caption. A value of 0.25 means one in four examples on average.',
+ score_share:'Percentage of examples to condition on extracted scores. Zero skips score extraction.',
+ samples:'Pause training at selected milestones to generate previews. Each preview takes extra time.',
+ sample_base:'Create a reference before training starts using the original DiT and no trained adapter.',
+ sample_every:'Generate a preview every N epochs. Zero disables periodic previews but leaves the base and final options independent.',
+ sample_end:'Generate a preview with the completed LM adapter.',
+ sample_use_dit:'Render previews with the paired trained DiT when available. The base preview always uses the original DiT.',
+ role:'Training songs update the adapter. Held-out songs measure validation performance. Excluded songs are skipped.',
+ method:'Choose how to separate vocals and backing instruments. Results vary with the recording.',
+ overlap:'Process overlapping audio windows to reduce seams. More overlap takes longer.',
+ device:'Choose where to run separation. GPU is usually faster but needs available video memory.'
+}
+function helpLabel(label,key){
+ const text=fieldHelp[key]||fieldHelp[key.replace(/^(sample|dit)_/,'')]
+ if(!text)return label
+ return `<span class="helpLabel" data-help="${esc(text)}"><span>${label}</span><span class="helpDot" role="button" tabindex="0" aria-label="About ${esc(label)}" aria-expanded="false">?</span></span>`
+}
+const helpBubble=document.createElement('div')
+helpBubble.id='fieldTip'
+helpBubble.hidden=true
+helpBubble.setAttribute('role','tooltip')
+document.body.append(helpBubble)
+let helpOwner,helpTop,helpPinned=false
+function closeHelp(){
+ if(helpOwner){
+  const button=helpOwner.querySelector('.helpDot')
+  button.setAttribute('aria-expanded','false')
+  button.removeAttribute('aria-describedby')
+ }
+ helpOwner=null;helpPinned=false;helpBubble.hidden=true
+}
+function showHelp(owner,pin=false){
+ if(!owner||helpPinned&&!pin)return
+ closeHelp()
+ helpOwner=owner;helpPinned=pin
+ const button=owner.querySelector('.helpDot')
+ button.setAttribute('aria-expanded','true')
+ button.setAttribute('aria-describedby','fieldTip')
+ helpBubble.textContent=owner.dataset.help
+ helpBubble.hidden=false
+ const r=owner.getBoundingClientRect(),w=helpBubble.offsetWidth,h=helpBubble.offsetHeight
+ helpTop=r.top
+ helpBubble.style.left=Math.max(10,Math.min(innerWidth-w-12,r.left))+'px'
+ helpBubble.style.top=Math.max(8,r.bottom+h+14>innerHeight?r.top-h-7:r.bottom+7)+'px'
+}
+document.addEventListener('pointerover',e=>{
+ const owner=e.target.closest('.helpLabel')
+ if(e.pointerType==='mouse'&&owner&&owner!==helpOwner)showHelp(owner)
+})
+document.addEventListener('pointerout',e=>{
+ if(!helpPinned&&helpOwner?.contains(e.target)&&!helpOwner.contains(e.relatedTarget))closeHelp()
+})
+document.addEventListener('focusin',e=>{
+ if(e.target.matches('.helpDot'))showHelp(e.target.closest('.helpLabel'))
+})
+document.addEventListener('focusout',e=>{if(helpOwner?.contains(e.target))closeHelp()})
+document.addEventListener('click',e=>{
+ const dot=e.target.closest('.helpDot')
+ if(!dot){if(!helpBubble.contains(e.target))closeHelp();return}
+ e.preventDefault();e.stopPropagation()
+ const owner=dot.closest('.helpLabel')
+ if(helpPinned&&owner===helpOwner)closeHelp()
+ else showHelp(owner,true)
+},true)
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape')closeHelp()
+ if(e.target.matches('.helpDot')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.click()}
+})
+window.addEventListener('resize',closeHelp)
+window.addEventListener('scroll',()=>{
+ if(helpOwner&&Math.abs(helpOwner.getBoundingClientRect().top-helpTop)>1)closeHelp()
+},true)
+
+
+const input=(label,k,v='',attrs='',type='text')=>`<label>${helpLabel(label,k)}<input type="${type}" name="${k}" value="${esc(v)}" ${attrs}></label>`
 const num=(l,k,v,min,max,step='1')=>input(l,k,v,`required min="${min}" max="${max}" step="${step}"`,'number')
-const area=(l,k,v,n)=>`<label class="wide">${l}<textarea name="${k}" rows="${n}">${esc(v)}</textarea></label>`
-const select=(l,k,a,v)=>`<label>${l}<select name="${k}">${opt(a,v)}</select></label>`
-const check=(l,k,v)=>`<label class="row"><input type="checkbox" name="${k}" ${v?'checked':''}>${l}</label>`
+const area=(l,k,v,n)=>`<label class="wide">${helpLabel(l,k)}<textarea name="${k}" rows="${n}">${esc(v)}</textarea></label>`
+const select=(l,k,a,v)=>`<label>${helpLabel(l,k)}<select name="${k}">${opt(a,v)}</select></label>`
+const check=(l,k,v)=>`<label class="row"><input type="checkbox" name="${k}" ${v?'checked':''}>${helpLabel(l,k)}</label>`
 const submit=(t,i)=>`<button class="primary" type="submit">${icon(i)}${t}</button>`
 const time=s=>s>=3600?Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m':Math.floor(s/60)+'m '+Math.round(s%60)+'s'
 const meter=(t,a,v)=>`<div class="resource"><div class="between"><span class="muted">${t}</span><span>${esc(a)}</span></div><progress value="${v}" max="100"></progress></div>`
@@ -162,6 +287,16 @@ async function datasets(){
  list();editor()
 }
 const kingNames={'king-balance':'King Balance Preview','king-diverse':'King Diverse Preview'}
+function modelSummary(){
+ const f=$('#render')
+ if(!f)return
+ const {adapter,dit,scale,lm_base}=f.elements
+ const lm=adapter.value&&Number(scale.value)>0?adapter.value.split('/').pop().replace(/\.safetensors$/,'')+' × '+scale.value:'Off'
+ const fast=dit.value==='@lvw'
+ $('#ditNote').textContent=fast?'LvW uses 4 Euler steps. It replaces the merged DiT and keeps your LM LoRA available.':dit.value?'This renderer includes your trained DiT LoRA. You can also select an LM LoRA.':state.components?.lvw?'Choose LvW Music f4 here for a fast preview or a merged DiT for your trained sound.':'Select a trained DiT here or install LvW in Settings for fast previews.'
+ $('#modelSummary').innerHTML=line('Base LM',kingNames[lm_base.value]||'Flash')+line('LM LoRA',lm)+line('DiT LoRA',fast?'Off · LvW renderer':dit.value||'Off · Original Flash')
+}
+document.addEventListener('input',e=>{if(e.target.closest('#render')&&['dit','adapter','scale','lm_base'].includes(e.target.name))modelSummary()})
 function syncRenderer(){
  const f=$('#render')
  if(!f)return
@@ -173,6 +308,7 @@ function syncRenderer(){
   steps.value=steps.dataset.previous;sampler.value=sampler.dataset.previous
  }
  steps.disabled=sampler.disabled=fast
+ modelSummary()
 }
 function syncKing(){
  syncRenderer()
@@ -181,13 +317,13 @@ function syncKing(){
  const king=f.elements.lm_base.value!=='flash'
  if(king)f.elements.abc.checked=false
  f.elements.abc.disabled=king
- $('#lmNote').textContent=king?'King generates music directly. ABC is off.':'Install optional King models in Settings.'
+ $('#lmNote').textContent=king?'King generates music directly. ABC is off.':state.components?.['king-balance']||state.components?.['king-diverse']?'Flash supports optional ABC score generation.':'Install optional King models in Settings.'
 }
 function generate(){
  const v=draft?.options||{},m=v.sampling?.music||{},ad=files.filter(f=>f.id.endsWith('safetensors'))
  const selected=chosen||''; const activeAdapter=ad.find(x=>x.id===selected)
  return title('Generate','Compare adapters with the same seed, caption and lyrics.')+`<div id="renderProgress" hidden></div><form id="render" class="grid"><div class="stack"><section class="panel stack"><h2>Song</h2>${input('Song title','song_title',draft?.song_title||draft?.label||'','maxlength="120" placeholder="Optional"')}${area('Description','caption',v.caption??'Acoustic folk, clear lead vocal, fingerpicked guitar and brushed drums',4)}${check('Instrumental','instrumental',v.lyrics==='[Instrumental]')}${area('Custom lyrics','lyrics',v.lyrics==='[Instrumental]'?'':v.lyrics??'[Verse]\nUnderneath the station clock\nI can hear the last train home',10)}<div class="fields">${num('Duration (seconds)','duration',v.duration??30,10,600)}${num('Seed','seed',v.seed??42,0,2147483647)}${input('BPM · optional','bpm',v.bpm??'','min=1 max=300','number')}${input('Key · optional','keyscale',v.keyscale??'','placeholder="C minor"')}${input('Beats per bar','timesignature',v.timesignature??'','placeholder="4"')}${input('Vocal language','language',v.language??'','placeholder="no, en, is…" pattern="[a-z]{2,3}"')}</div></section></div>
- <div class="stack"><section class="panel stack"><h2>Models and adapters</h2>${drop('Base language model','lm_base',[['flash','ACE Music V1 Flash'],...Object.entries(kingNames).filter(([id])=>state.components?.[id]||draft?.lm_base===id)],draft?.lm_base||'flash')}<p id="lmNote"></p><label>Audio renderer<select name="dit"><option value="">Original Flash DiT</option>${state.components?.lvw||draft?.dit==='@lvw'?`<option value="@lvw" ${draft?.dit==='@lvw'?'selected':''}>LvW Music f4 · 4 Euler steps</option>`:''}${(state.dit_models||[]).map(k=>`<option value="${esc(k)}" ${(draft?.dit??selectedDit)===k?'selected':''}>${esc(k)}</option>`).join('')}</select></label><label>LM adapter<select name="adapter"><option value="">No LM LoRA</option>${ad.map(f=>`<option value="${esc(f.id)}" ${selected===f.id?'selected':''}>${esc(f.tokenizer)} · ${esc(f.id.split('/').pop())}</option>`).join('')}</select></label><p id="triggerInfo">${activeAdapter?.trigger?'Trigger · '+esc(activeAdapter.trigger):'Use either component independently or pair both.'}</p><button type="button" id="insertTrigger" ${activeAdapter?.trigger?'':'hidden'}>Insert trigger in description</button>${num('LM strength','scale',draft?.adapter?.scale??1,0,2,.01)}${check('Save MP3 too · 320 kbps','save_mp3',draft?.save_mp3??false)}<div id="busy"></div>${submit('Generate audio','audio-lines')}</section>
+ <div class="stack"><section class="panel stack"><h2>Models and adapters</h2>${drop('Base language model','lm_base',[['flash','ACE Music V1 Flash'],...Object.entries(kingNames).filter(([id])=>state.components?.[id]||draft?.lm_base===id)],draft?.lm_base||'flash')}<p id="lmNote"></p><label>${helpLabel('DiT model / merged LoRA','dit')}<select name="dit"><option value="">Original Flash DiT</option>${state.components?.lvw||draft?.dit==='@lvw'?`<option value="@lvw" ${draft?.dit==='@lvw'?'selected':''}>LvW Music f4 · 4 Euler steps</option>`:''}${(state.dit_models||[]).map(k=>`<option value="${esc(k)}" ${(draft?.dit??selectedDit)===k?'selected':''}>${esc(k)}</option>`).join('')}</select></label><p id="ditNote"></p><label>${helpLabel('LM LoRA','adapter')}<select name="adapter"><option value="">No LM LoRA</option>${ad.map(f=>`<option value="${esc(f.id)}" ${selected===f.id?'selected':''}>${esc(f.tokenizer)} · ${esc(f.id.split('/').pop())}</option>`).join('')}</select></label><p id="triggerInfo">${activeAdapter?.trigger?'Trigger · '+esc(activeAdapter.trigger):'Use either component independently or pair both.'}</p><button type="button" id="insertTrigger" ${activeAdapter?.trigger?'':'hidden'}>Insert trigger in description</button>${num('LM strength','scale',draft?.adapter?.scale??1,0,2,.01)}${check('Save MP3 too · 320 kbps','save_mp3',draft?.save_mp3??false)}<div class="modelSummary" id="modelSummary" aria-live="polite"></div><div id="busy"></div>${submit('Generate audio','audio-lines')}</section>
  <section class="panel stack"><h2>Sampling</h2>${filterOptions().length?drop('Save an extra filtered WAV','hissyfilter',[['0','Off'],...filterOptions().map(v=>[String(v),filterName(v)])],String(draft?.hissyfilter||0)):btn('settings','Get audio filters','download','compact')}<div class="fields">${select('Sampler','sampler',['midpoint','euler','ab3'],v.sampler)}${num('Steps','steps',v.steps??16,1,100)}${num('CFG','cfg_scale',v.cfg_scale??1,1,20,.1)}${num('Temperature','temperature',m.temperature??1,.05,2,.01)}${num('Top K','top_k',m.top_k??100,1,1000)}${num('Top P','top_p',m.top_p??.95,.01,1,.01)}${num('Repetition penalty','penalty',m.penalty??1.2,1,2,.01)}${num('Penalty window','window',m.window??50,0,100)}</div>${check('Generate ABC score first','abc',v.abc)}</section></div></form>`
 }
 function filterOptions(){return [...(state.components?.hissyfilter?[.5,1,1.5]:[]),...(state.components?.luni?['luni']:[])]}
@@ -214,7 +350,7 @@ function library(){
 
 async function stems(){
  const a=await api('tracks?n='+url(dataset)),st=await api('stems')
- view.innerHTML=title('Stem separation','Isolate a voice or remove it from the mix. Your source audio stays untouched.',`<select aria-label="Source dataset" id="stemsource">${opt(state.datasets,dataset)}</select>`)+`<div class="grid"><section class="stack"><form id="separate" class="panel stack"><h2>Source track</h2><label>Audio<select name="i" id="stemtrack" required>${a.map((s,i)=>`<option value="${i}" ${idx===i?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label><div id="preview"></div><div class="fields"><label>Model<select name="method"><option value="roformer">BS-RoFormer 1297</option><option value="demucs">HDemucs</option></select></label><label>Overlap<select name="overlap"><option value="2">2× · Faster</option><option selected value="4">4× · Balanced</option><option value="8">8× · Detailed</option></select></label></div><div class="between">${select('Device','device',['cuda','cpu'],'cuda')}${submit('Separate stems','split')}</div><div id="busy"></div></form>
+ view.innerHTML=title('Stem separation','Isolate a voice or remove it from the mix. Your source audio stays untouched.',`<select aria-label="Source dataset" id="stemsource">${opt(state.datasets,dataset)}</select>`)+`<div class="grid"><section class="stack"><form id="separate" class="panel stack"><h2>Source track</h2><label>Audio<select name="i" id="stemtrack" required>${a.map((s,i)=>`<option value="${i}" ${idx===i?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label><div id="preview"></div><div class="fields"><label>${helpLabel('Model','method')}<select name="method"><option value="roformer">BS-RoFormer 1297</option><option value="demucs">HDemucs</option></select></label><label>${helpLabel('Overlap','overlap')}<select name="overlap"><option value="2">2× · Faster</option><option selected value="4">4× · Balanced</option><option value="8">8× · Detailed</option></select></label></div><div class="between">${select('Device','device',['cuda','cpu'],'cuda')}${submit('Separate stems','split')}</div><div id="busy"></div></form>
  <div id="stemProgress"></div><div class="between"><h2>Exports</h2>${btn('refresh','Refresh','refresh-cw','compact')}</div>
  ${st.map(f=>`<section class="panel stack"><h2>${esc(f.track)}</h2><span class="key">${esc(f.model)} ${f.model.startsWith("BS")?f.overlap+"×":""}</span><p>${time(f.seconds)} · 44.1 kHz · Stereo WAV · 24-bit</p>${['Vocals','Instrumental'].map(k=>`<div><div class="between"><h3>${k}</h3><div class="row"><a href="/stem?id=${f.id}&k=${k}" download="${esc(f.track)} - ${k}.wav">Save WAV</a>${btn('addstem:'+f.id+'-'+k,'Add to dataset','plus','compact')}</div></div><audio class="pad" controls preload="none" src="/stem?id=${f.id}&k=${k}"></audio></div>`).join('')}</section>`).join('')}</section>
  <div class="panel stack"><h2>Training with stems</h2>${select('Add exports to','target',state.datasets,dataset)}<p>New stems need a fresh description. Instrumentals get the instrumental label. Vocals keep the original lyrics for review.</p><p>Keep related mixes in the same split to avoid leaking validation audio into training.</p><h2>Choosing a model</h2><p>Start with BS-RoFormer for vocals. More overlap blends additional predictions at different offsets. Use CUDA for this model. HDemucs is faster on CPU and has fixed overlap.</p><p>Both run locally. Some reverb and bleed may remain. Both files share a gain adjustment, so you can mix them back together.</p></div></div>`
@@ -437,6 +573,7 @@ document.onchange=async e=>{
  if(t.id==='dataset'){if(dirty&&!confirm('Discard unsaved edits?')){t.value=dataset;return}dataset=t.value;idx=0;dirty=false;await datasets()}
  if(t.name==='interval')localStorage.interval=t.value
  if(t.name==='dit')syncRenderer()
+ if(['adapter','scale'].includes(t.name))modelSummary()
  if(t.name==='lm_base')syncKing()
  if(t.name==='instrumental')syncLyrics()
  if(t.name==='sample_instrumental')$('[name=sample_lyrics]').disabled=t.checked
