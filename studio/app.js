@@ -14,6 +14,8 @@ const btn=(a,t,i='',cl='')=>`<button type="button" class="${cl}" data-action="${
 const title=(t,p='',a='')=>`<div class="title"><div><h1>${esc(t)}</h1><p>${esc(p)}</p></div><div class="row">${a}</div></div>`
 const line=(a,b)=>`<div class="line between"><span class="muted">${a}</span><span>${esc(b)}</span></div>`
 const fieldHelp={
+ omit_oversize:'If a lyric sheet exceeds the selected model’s text limit and has no usable timing, train that recording with a vocal placeholder. Other songs keep their lyrics. This never edits your dataset.',
+ textFit:'Counts include Flash headings and metadata. LM totals here exclude the run trigger. The training preview checks the exact target and trigger.',
  interval:'How often Studio checks local job status. During generation, progress refreshes every three seconds.',
  vocal_description:'Describe the vocal tone and who sings each part. Leave this empty for an instrumental.',
  dataset:'Pick a local collection of tracks. The training preview shows the selected split.',
@@ -417,19 +419,46 @@ function monitor(){
 }
 
 
+let trackSizes=[],sizeTimer,sizeSerial=0
+function tooLong(m){return m&&(m.chars>4096||m.prompt>512||m.lyric>2048)}
+function showSize(m){
+ const box=$('#textFit')
+ if(!box||!m)return
+ box.innerHTML=`<div class="between"><strong>${helpLabel('Training text','textFit')}</strong><span class="${tooLong(m)?'key':'muted'}">${tooLong(m)?'Check limits':'Before trigger'}</span></div>
+ <div class="sizeGrid">${[['LM characters',m.chars,4096],['DiT prompt tokens',m.prompt,512],['DiT lyric tokens',m.lyric,2048]].map(([label,v,max])=>`<div><span>${label}</span><strong class="${v>max?'key':''}">${v} / ${max}</strong></div>`).join('')}</div>
+ ${tooLong(m)?'<p>Review line timings in Analyzer for automatic clips. Shorten descriptions above the DiT prompt limit.</p>':''}`
+}
+function measureEdit(){
+ const form=$('#edit')
+ if(!form)return
+ const seq=++sizeSerial
+ clearTimeout(sizeTimer)
+ sizeTimer=setTimeout(async()=>{
+  if(!form.isConnected)return
+  const d=Object.fromEntries(new FormData(form))
+  if(d.instrumental)d.lyrics='[Instrumental]'
+  d.bpm=d.bpm?+d.bpm:null
+  d.duration=rows[idx].duration
+  try{
+   const m=await api('text-size',d)
+   if(seq===sizeSerial&&form.isConnected)showSize(m)
+  }catch(e){if(form.isConnected)$('#textFit').textContent=e.message}
+ },350)
+}
+document.addEventListener('input',e=>{if(e.target.closest('#edit'))measureEdit()})
 function editor(){
  const s=rows[idx]
  $('#editor').innerHTML=s?`<form id="edit" class="panel stack"><div class="between"><h2>${esc(s.name)}</h2><span class="muted">${time(s.duration)}</span></div><audio preload="none" controls src="/audio?n=${url(dataset)}&i=${idx}"></audio><div class="fields">
  ${select('Split','role',['train','held','exclude'],s.role)}${input('BPM','bpm',s.bpm??'','min=1 max=500','number')}
  ${input('Key','keyscale',s.keyscale)}${input('Beats per bar','timesignature',s.timesignature)}
  ${input('Language code','language',s.language,'placeholder="e.g. no"') }${check('Instrumental','instrumental',s.lyrics==='[Instrumental]')}
- <div class="wide">${input('Vocal description · optional','vocal_description',s.vocal_description||'','maxlength="220" placeholder="e.g. low male verse, clear female chorus"')}<p>Prepended to the training caption for vocal tracks. Use the same words when generating.</p></div>${area('Description','caption',s.caption,5)}${area('Lyrics · keep section labels','lyrics',s.lyrics==='[Instrumental]'?'':s.lyrics,9)}</div><div class="between"><span class="muted">Original files are preserved</span>${submit('Save track','check')}</div></form>`:'<div class="panel">Import audio to begin editing.</div>'
- syncLyrics();syncKing();icons()
+ <div class="wide">${input('Vocal description · optional','vocal_description',s.vocal_description||'','maxlength="220" placeholder="e.g. low male verse, clear female chorus"')}<p>Prepended to the training caption for vocal tracks. Use the same words when generating.</p></div>${area('Description','caption',s.caption,5)}${area('Lyrics · keep section labels','lyrics',s.lyrics==='[Instrumental]'?'':s.lyrics,9)}</div><div id="textFit" aria-live="polite"></div><div class="between"><span class="muted">Original files are preserved</span>${submit('Save track','check')}</div></form>`:'<div class="panel">Import audio to begin editing.</div>'
+ syncLyrics();syncKing();icons();showSize(trackSizes[idx])
 }
 function syncLyrics(){const c=$('[name=instrumental]');if(c){$('[name=lyrics]').disabled=c.checked;if($('[name=vocal_description]'))$('[name=vocal_description]').disabled=c.checked}}
 function list(){
  let filter=$('#filter').value.toLowerCase()
- $('#songs').innerHTML=rows.map((s,i)=>s.name.toLowerCase().includes(filter)?btn('song:'+i,`<span>${esc(s.name)}<br><span class="muted">${time(s.duration)} · ${s.role}</span></span><span class="${s.caption&&s.lyrics?'good':'key'}">${s.caption&&s.lyrics?'✓':'Edit'}</span>`,'','track '+(idx===i?'active':'')):'').join('')
+ $('#songs').innerHTML=rows.map((s,i)=>s.name.toLowerCase().includes(filter)?btn('song:'+i,`<span>${esc(s.name)}<br><span class="muted">${time(s.duration)} · ${s.role}</span></span><span class="${s.caption&&s.lyrics&&!tooLong(trackSizes[i])?'good':'key'}">${tooLong(trackSizes[i])?'Check text':s.caption&&s.lyrics?'✓':'Edit'}</span>`,'','track '+(idx===i?'active':'')):'').join('')
 }
 async function datasets(){
  rows=await api('tracks?n='+url(dataset))
@@ -438,7 +467,11 @@ async function datasets(){
  <div class="panel stack"><div class="between"><h2>${rows.length} tracks</h2><span class="muted">${time(rows.reduce((a,s)=>a+s.duration,0))}</span></div><label class="btn">${icon('upload')}Import audio & text<input hidden type="file" id="upload" multiple accept=".mp3,.flac,.wav,.ogg,.txt"></label><p>Pair each audio file with matching .txt, .lyrics.txt or .caption.txt files. Import them together.</p>
  <input id="filter" type="search" aria-label="Search tracks" placeholder="Search tracks"><div id="songs" class="scroll"></div>
  ${state.captioner?btn('caption','Caption missing tracks','wand-sparkles'):btn('settings','Get auto-captioner','download')}<p>Captions describe sound. Enter lyrics separately. Mark validation tracks as held.</p></div></div><div id="editor"></div></div>`
+ trackSizes=[]
  list();editor()
+ const initial=rows
+ const sizes=await api('dataset-size?n='+url(dataset))
+ if(rows===initial&&$('#songs')){trackSizes=sizes;list();if(!dirty)showSize(trackSizes[idx])}
 }
 const kingNames={'king-balance':'King Balance Preview','king-diverse':'King Diverse Preview'}
 function modelSummary(){
@@ -1053,7 +1086,7 @@ document.onsubmit=async e=>{
  await refresh();toast('Separating vocals and backing track…')
  }
  if(f.id==='create'){if(dirty&&!confirm('Discard unsaved track edits?'))return;await api('create?n='+url(d.n)+'&source='+(d.copy?url(dataset):''),{});dataset=d.n;idx=0;dirty=false;await refresh();await datasets()}
- if(f.id==='edit'){await api('edit?n='+url(dataset)+'&i='+idx,d);dirty=false;rows[idx]={...rows[idx],...d};list();toast('Track saved')}
+ if(f.id==='edit'){await api('edit?n='+url(dataset)+'&i='+idx,d);dirty=false;rows[idx]={...rows[idx],...d};trackSizes[idx]=await api('text-size',{...d,duration:rows[idx].duration});list();showSize(trackSizes[idx]);toast('Track saved')}
  if(f.id==='render'){
   if(f.id==='render'&&!d.lyrics.trim())return toast('Enter lyrics or select Instrumental.',true)
   d.keyscale=chosenKey()

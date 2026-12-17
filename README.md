@@ -23,6 +23,14 @@ Test machine — Windows 11, RTX 2080 Ti (11 GB), 32 GB RAM. Allow **50 GB free*
 3. Double-click **Setup.bat**. It installs isolated Python environments, downloads the engine, weights and tokenizers, and checks CUDA. Wait for **Ready**. If interrupted, rerun setup.
 4. Double-click **Flash_Studio.bat** and open [localhost](http://127.0.0.1:7867/). Keep the console open. Use the app locally only.
 
+Existing installations should rerun **Setup.bat** after updating to install the Studio tokenizer dependencies.
+
+## Long training lyrics
+
+**Datasets** shows the LM character count and DiT token counts. **Review queue** checks the selected targets, trigger and sequence length. Studio removes extra whitespace in the training copy. New DiT runs use up to 512 prompt and 2,048 lyric tokens. Longer inputs may need more GPU memory.
+
+For long recordings, review line timings in **Analyzer** and approve accurate lines. Studio can split matching audio and lyrics into clips in the run folder, keeping each track’s training or validation assignment. Unaligned LM excerpts omit lyrics. For lyrics exceeding a hard text limit, review the timing or explicitly enable **Omit oversized lyrics if alignment is unavailable**. The original dataset stays intact.
+
 ## Your first run
 
 1. In **Datasets**, import audio you have permission to use. Check each caption and lyric, using `[Instrumental]` for tracks without vocals. Set aside a validation track if possible. Keep at least one training track.

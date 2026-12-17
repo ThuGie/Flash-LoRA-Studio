@@ -117,7 +117,10 @@ def main(folder):
         # The DiT is given the description the language model writes in its plan, which has no trigger word in it.
         texts = [flash_dit.condition_texts(d['song'], len(d['z']), d['song']['caption'].strip()) for d in data]
         for d, (prompt, lyric) in zip(data, flash_dit.encode_conditions(dit_dir, texts)):
-            d['prompt'], d['lyric'] = prompt[:, :PROMPT_ROWS], lyric[:, :LYRIC_ROWS]
+            if cfg.get('full_conditioning'):
+                d['prompt'], d['lyric'] = prompt, lyric
+            else:
+                d['prompt'], d['lyric'] = prompt[:, :PROMPT_ROWS], lyric[:, :LYRIC_ROWS]
         if run.stop_requested():
             run.emit('stopped', message='Stopped before training began'); return
 

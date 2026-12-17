@@ -1,4 +1,5 @@
 from pathlib import Path
+import training_text as textfit
 from typing import Literal
 import json,sys,os,re,hashlib,time,threading,subprocess,shutil,uuid,psutil
 from fastapi import FastAPI,HTTPException,UploadFile
@@ -114,15 +115,30 @@ def create(n:str,source:str=''):
         rows=tracks(source) if source else []
         p.parent.mkdir()
         save(p,rows)
+        if source and (library(source).parent/'timeline.json').is_file():
+            shutil.copyfile(library(source).parent/'timeline.json',p.parent/'timeline.json')
 class Edit(BaseModel):
     caption:str=Field(max_length=3500)
-    lyrics:str=Field(max_length=12000)
+    lyrics:str=Field(max_length=60000)
     bpm:int|None=Field(default=None,ge=1,le=500)
     keyscale:str=''
     timesignature:str=''
     language:str=''
     vocal_description:str=Field(default='',max_length=220)
     role:str=Field(pattern='^(train|held|exclude)$')
+class TextSize(Edit):
+    duration:float=Field(default=60,gt=0)
+
+@app.post('/text-size')
+def text_size(d:TextSize):
+    try:return textfit.measure(textfit.normalized(d.model_dump()))
+    except ValueError as exc:raise HTTPException(400,str(exc)) from exc
+
+@app.get('/dataset-size')
+def dataset_size(n:str):
+    try:return [textfit.measure(textfit.normalized(row)) for row in tracks(n)]
+    except ValueError as exc:raise HTTPException(400,str(exc)) from exc
+
 @app.post('/edit')
 def edit(n:str,i:int,d:Edit):
     with lock:
@@ -197,6 +213,7 @@ def start(action,n,path=''):
 PRESETS={'flash-audiotok-lm':'HoppouAI LM','flash-audiotok-v1':'HoppouAI v1','wannabe-v3':'Wannabe V3'}
 SUFFIX={'flash-audiotok-lm':'LM','flash-audiotok-v1':'FlashV1','wannabe-v3':'WannabeV3'}
 class Train(BaseModel):
+    omit_oversize:bool=False
     target:str=Field(default='',pattern='^(lm|dit|both)?$')
     tokenizers:list[str]|None=None
     checkpointing:str=Field(default='full',pattern='^(full|auto)$')
@@ -289,22 +306,29 @@ def training_plan(d):
         check(d.trigger.strip(),'Enter a trigger phrase')
         if d.sample_every or d.sample_base or d.sample_end:
             check(d.sample_caption.strip() and d.sample_lyrics.strip(),'Enter a sample description and lyrics or choose instrumental')
-            check(len(d.sample_caption)+len(d.sample_lyrics)<4000,'Reduce sample text to fewer than 4000 characters')
+            d.sample_caption=textfit.clean(d.sample_caption)
+            d.sample_lyrics=textfit.clean(d.sample_lyrics)
+            size=len(d.sample_caption)+len(d.sample_lyrics)
+            check(size<4000,f'Listening preview uses {size}/3999 characters. Shorten the sample only or disable previews.')
         if d.sample_use_dit:check(dit and d.dit_merge,'Combined samples need a merged DiT')
     rows=[dict(s) for s in tracks(d.dataset) if s['role']!='exclude']
     check(any(s['role']=='train' for s in rows),'Select at least one training song')
     for s in rows:
         check(s['caption'].strip() and (s['lyrics'].strip() or (not dit and d.lyrics_mode=='omit')),s['name']+' needs a caption and lyrics or Instrumental')
-        if s.get('vocal_description','').strip() and s['lyrics']!='[Instrumental]':
-            s['caption']=s['vocal_description'].strip().rstrip('. ')+'. '+s['caption']
-        check(len(s['caption'])+len(s['lyrics'])+(len(d.trigger) if lm else 0)<3960,s['name']+' has too much text for Flash')
         check(Path(s['path']).is_file(),s['name']+' is missing')
+    try:
+        timing=textfit.reviewed(library(d.dataset).parent,analysis_dir(d.dataset),tracks(d.dataset))
+        rows,notes=textfit.prepare(rows,timing,d,lm,dit)
+    except ValueError as exc:
+        raise HTTPException(400,str(exc)) from exc
+    clip_size=sum(row['duration']*48000*8 for row in rows if 'clip_start' in row)
     required=5+len(keys)*((7 if d.dit_merge else 1) if dit else 0)+len(keys)*(4 if lm else 0)
+    required+=int((clip_size*len(keys)*(int(lm)+int(dit))+2**30-1)//2**30)
     check(shutil.disk_usage(R).free>required*2**30,f'Allow {required} GiB free for this queue')
     plans=[]
     for k in keys:
         a=d.name+('-'+SUFFIX[k] if len(keys)>1 else '')
-        common=dict(d.model_dump(),tokenizer=k,tokenizers=None,add_dit=dit,target=target,trigger=d.trigger.strip())
+        common=dict(d.model_dump(),text_notes=notes,full_conditioning=True,tokenizer=k,tokenizers=None,add_dit=dit,target=target,trigger=d.trigger.strip())
         if dit:
             config=dict(common,name=a+'-DiT',dit_only=True,rank=d.dit_rank,alpha=d.dit_alpha or d.dit_rank,lr=d.dit_lr,epochs=d.dit_epochs,checkpointing=d.dit_checkpointing,margin=d.dit_margin,refit=False,score_share=0,sample_end=False,sample_every=0,sample_base=False,trigger='')
             plans.append((config,[dict(s,language=s.get('language') or d.dit_language) for s in rows]))
@@ -317,7 +341,7 @@ def training_plan(d):
 @app.post('/train/preview')
 def preview_train(d:Train):
     plans,space=training_plan(d)
-    return dict(free_required=space,runs=[dict(name=c['name'],target='DiT' if c['dit_only'] else 'LM',rank=c['rank'],tokenizer=c['tokenizer'],tracks=len(r)) for c,r in plans])
+    return dict(free_required=space,notes=plans[0][0]['text_notes'],runs=[dict(name=c['name'],target='DiT' if c['dit_only'] else 'LM',rank=c['rank'],tokenizer=c['tokenizer'],tracks=len(r)) for c,r in plans])
 
 @app.post('/train')
 def train(d:Train):
@@ -332,12 +356,13 @@ def train(d:Train):
                 created.append(w)
                 for sub in ['configs','logs','dataset','output']:(w/sub).mkdir()
                 save(w/'configs/training.json',cfg)
-                save(w/'songs.json',rows)
+                save(w/'songs.json',textfit.materialize(rows,w/'dataset'))
                 queued.append(w.name)
             enqueue([dict(action='Training',name=a) for a in queued])
-        except Exception:
+        except Exception as error:
             for w in created:
                 if w.resolve().parent==J.resolve():shutil.rmtree(w)
+            if isinstance(error,ValueError):raise HTTPException(400,str(error)) from error
             raise
         return dict(queued=queued)
 
@@ -354,7 +379,7 @@ def benchmark(d:Train):
         w=R/'logs'/d.name
         w.mkdir()
         signature=[d.target,d.rank,d.limit,d.accum,d.dit_rank,d.dit_window]
-        save(w/'request.json',dict(gpu=gpu.get('name',''),signature=signature,items=[dict(config=c,songs=rows) for c,rows in plans]))
+        save(w/'request.json',dict(gpu=gpu.get('name',''),signature=signature,items=[dict(config=c,songs=textfit.materialize(rows,w/c['name'])) for c,rows in plans]))
         return start('Benchmark',d.name,w)
 
 

@@ -121,3 +121,9 @@
 #render .renderBar{box-shadow:none;background:#1c1e20}
 #render summary{list-style-position:inside}
 #render .composePart :is(textarea,input,select):focus-visible{outline:2px solid var(--key);outline-offset:1px}
+
+#textFit{display:grid;gap:12px;padding:14px;background:var(--bg);border-radius:8px;font-size:13px}
+#textFit:empty{display:none}.sizeGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:10px}
+.sizeGrid span{display:block;color:var(--quiet);font-size:12px;margin-bottom:4px}
+#textErrors{color:var(--key);white-space:pre-line;font-size:13px;overflow-wrap:anywhere;max-height:230px;overflow:auto}
+#previewRuns ul{font-size:13px;line-height:1.55;padding-left:18px;overflow-wrap:anywhere}

@@ -27,6 +27,40 @@ with tempfile.TemporaryDirectory(dir=s.R/'logs') as tmp:
     s.Q=Path(tmp)/'queue.json'
     assert s.train(d)['queued']==['Test']
     assert s.queue_state()['pending'][0]['name']=='Test'
+    # Aligned audio and text must be partitioned together and stay in the same split.
+    import hashlib,numpy as np,soundfile as sf
+    sample=Path(tmp)/'long.wav'
+    signal=np.linspace(-.8,.8,8000*48,dtype=np.float32)
+    sf.write(sample,signal,8000,subtype='FLOAT')
+    words=[str(i)+' '+('blue water '*47).strip() for i in range(12)]
+    lyric='[Verse]\n'+'\n'.join(words)
+    track=dict(r,name='Long',lyrics=lyric,duration=48,path=str(sample),role='train',
+               sha256=hashlib.sha256(sample.read_bytes()).hexdigest())
+    s.create('Long')
+    s.save(s.library('Long'),[track])
+    plan=d.model_copy(update=dict(dataset='Long',name='Aligned',limit=6144))
+    try:s.training_plan(plan);raise AssertionError('Oversized lyrics accepted without alignment')
+    except HTTPException as e:assert '4096' in e.detail
+    plan.omit_oversize=True
+    assert s.training_plan(plan)[0][0][1][0]['lyrics']=='[Vocals] ...'
+    plan.omit_oversize=False
+    times=[dict(text=t,start=i*4+.5,end=i*4+3.5,approved=True) for i,t in enumerate(words)]
+    timeline=s.library('Long').parent/'timeline.json'
+    s.save(timeline,[times])
+    rows=s.training_plan(plan)[0][0][1]
+    assert len(rows)>=2 and all(x['role']=='train' for x in rows)
+    assert '\n'.join(x['lyrics'] for x in rows)==lyric
+    assert not list(sample.parent.glob('clip-*.wav'))
+    clips=s.textfit.materialize(rows,Path(tmp)/'clips')
+    assert np.array_equal(np.concatenate([sf.read(x['path'],dtype='float32')[0] for x in clips]),signal)
+    assert s.tracks('Long')[0]==track
+    times[0]['approved']=False
+    s.save(timeline,[times])
+    try:s.training_plan(plan);raise AssertionError('Unreviewed timing accepted')
+    except HTTPException:pass
+    plan.lyrics_mode='omit'
+    assert s.training_plan(plan)[0][0][1][0]['lyrics']=='[Vocals] ...'
+    assert s.textfit.clean('  A  B  \n\n C  ')=='A B\nC'
     d.name='Sweep'
     d.tokenizer='all'
     d.hq=True
