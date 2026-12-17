@@ -14,6 +14,17 @@ const btn=(a,t,i='',cl='')=>`<button type="button" class="${cl}" data-action="${
 const title=(t,p='',a='')=>`<div class="title"><div><h1>${esc(t)}</h1><p>${esc(p)}</p></div><div class="row">${a}</div></div>`
 const line=(a,b)=>`<div class="line between"><span class="muted">${a}</span><span>${esc(b)}</span></div>`
 const fieldHelp={
+ interval:'How often Studio checks local job status. During generation, progress refreshes every three seconds.',
+ vocal_description:'Describe the vocal tone and who sings each part. Leave this empty for an instrumental.',
+ dataset:'Pick a local collection of tracks. The training preview shows the selected split.',
+ name:'The run name identifies its checkpoints and output files. Use a new name for each run.',
+ n:'Give your new dataset a unique local name.',
+ copy:'Create a separate editable dataset from the currently selected tracks.',
+ start:'Start time in seconds for the selected lyric line.',
+ end:'End time in seconds for the selected lyric line.',
+ voice:'Assign the voice you hear on this line. The A and B labels have no fixed gender.',
+ text:'Correct the sung words for the selected time range.',
+ autoFit:'Estimate song length from lyric word count, vocal pace and section breaks. This changes duration as you type. The model may still skip or repeat lines.',
  dit:'The DiT turns music tokens into audio. Original Flash uses the stock renderer. A merged DiT applies your trained sound. LvW Music f4 replaces that renderer with a four-step Euler preview. You can keep your LM LoRA.',
  lm_base:'The language model creates the music tokens for the song. Flash supports an optional ABC score. King Balance and King Diverse are alternate interpretations of the same prompt and require ABC off.',
  adapter:'An LM LoRA changes how the language model interprets your lyrics and style. Select No LM LoRA to hear the chosen base LM. The audio renderer stays selected independently.',
@@ -88,6 +99,7 @@ helpBubble.setAttribute('role','tooltip')
 document.body.append(helpBubble)
 let helpOwner,helpTop,helpPinned=false
 function closeHelp(){
+ if(!helpOwner)return
  if(helpOwner){
   const button=helpOwner.querySelector('.helpDot')
   button.setAttribute('aria-expanded','false')
@@ -96,12 +108,14 @@ function closeHelp(){
  helpOwner=null;helpPinned=false;helpBubble.hidden=true
 }
 function showHelp(owner,pin=false){
+ hideDashboardTip()
  if(!owner||helpPinned&&!pin)return
  closeHelp()
  helpOwner=owner;helpPinned=pin
  const button=owner.querySelector('.helpDot')
  button.setAttribute('aria-expanded','true')
  button.setAttribute('aria-describedby','fieldTip')
+ if(helpBubble.parentNode!==document.body)document.body.append(helpBubble)
  helpBubble.textContent=owner.dataset.help
  helpBubble.hidden=false
  const r=owner.getBoundingClientRect(),w=helpBubble.offsetWidth,h=helpBubble.offsetHeight
@@ -136,6 +150,146 @@ window.addEventListener('resize',closeHelp)
 window.addEventListener('scroll',()=>{
  if(helpOwner&&Math.abs(helpOwner.getBoundingClientRect().top-helpTop)>1)closeHelp()
 },true)
+
+
+const pageTips={
+ Monitor:'Track GPU work, watch generation or training progress, and manage waiting songs.',
+ Datasets:'Import audio, edit captions and lyrics, and choose training and validation tracks.',
+ Stems:'Separate vocals from backing music and save copies for a dataset.',
+ Analyzer:'Check vocal segments, language and lyric timing before exporting reviewed tracks.',
+ Training:'Choose what to train, benchmark memory, and queue LoRA runs.',
+ Generate:'Compose songs with a language model, optional LM LoRA and a DiT renderer.',
+ Library:'Play songs, switch filtered versions, reuse settings and download files.',
+ Settings:'Install optional models and check which tools are ready locally.'
+}
+const actionTips={
+ queueUp:'Move this waiting song ahead by one position. The active job continues.',
+ queueRemove:'Remove this waiting song from the queue. Finished audio stays on disk.',
+ hold:'Pause or resume the start of waiting jobs. The current job can finish.',
+ pause:'Ask the trainer to pause at a safe checkpoint.',resume:'Continue from the saved training checkpoint.',
+ refresh:'Read the latest local files and job state.',reuse:'Copy this song’s prompt, seed and available models into Generate.',
+ renameSong:'Change the Library title and future download filenames.',
+ filterWav:'Process the original WAV with the selected filter and keep both versions.',
+ listenVersion:'Switch recordings at the current playback position.',
+ ditUse:'Open Generate with this merged DiT renderer selected.',
+ use:'Open Generate with this LM adapter selected.',
+ install:'Download the local captioning model.',caption:'Fill blank captions with local audio descriptions.',
+ component:'Download and verify this optional component locally. Check available disk space first.',
+ settings:pageTips.Settings,saveplan:'Download a JSON training recipe. The dataset and run name stay local.',
+ loadplan:'Read a training recipe from JSON. Review the settings before queuing.',
+ new:'Create a dataset. You can also copy the selected dataset.',
+ addstem:'Add this isolated audio version to the selected dataset for review.',
+ song:'Select this track to review its lyrics and voice labels.'
+}
+const controlTips={
+ vocals:'Switch between isolated vocals and the full recording during review.',
+ autoFit:fieldHelp.autoFit,
+ run:'Choose a training run to inspect its metrics and history.',dataset:'Select the dataset to view or edit.',
+ upload:'Import audio files and any matching text files into this dataset.',
+ stemsource:'Choose the dataset containing the original mix.',stemtrack:'Choose a recording to split into vocals and backing music.',
+ reviewSet:'Choose a dataset for vocal and lyric analysis.',reviewTrack:'Choose a song to review its detected vocal lines.',
+ measure:'Run short tests on your GPU to compare memory and speed. No training checkpoints are saved.',
+ applyRec:'Copy the measured checkpointing settings into this training plan.',
+ backPlan:'Return to editing without starting any jobs.',sendPlan:'Create snapshots of the dataset and queue these runs.',
+ analyzeNow:'Analyze local vocal segments and align the supplied lyrics for review.',
+ exportLines:'Create a dataset with approved lyric and voice corrections.',saveLines:'Save timing and label edits for this track.',
+ shareText:'Include the title, description and lyrics in the JSON file. Leave off to share only settings.',
+ trainText:'Include sample lyrics, sample description and the trigger phrase. Your dataset is never included.',
+ exportSong:'Download settings as JSON. Model names are included, but audio and model weights stay local.',
+ importSong:'Restore a generation JSON file. Missing models are flagged before you apply the preset.',
+ randomSeed:'Draw a new seed while keeping your prompt and models unchanged.',
+ pace:'Choose the approximate number of words sung per minute. A slower pace gives the lyrics more time.',
+ splitSong:'Queue independent performances for long lyrics. Parts can have different melodies and voices.',
+ insertTrigger:'Add this adapter’s trigger phrase at the start of the description.',
+ stepLoss:'Training error per update. Use the arrow keys to inspect individual steps.',
+ epochLoss:'Compare average loss across training epochs and validation tracks.',
+ filter:'Filter the track list without changing the dataset.',
+ device:'Local GPU memory in use. Leave some room for other applications.',
+ connection:'Current Studio connection and active GPU job.',
+ promptCount:'Combined length of your description and lyrics. Studio reserves space for Flash’s prompt headings.',
+ fitStatus:'Estimated singing time based on the lyric length, pace and section count. Delivery varies by model.'
+}
+const metricTips={
+ 'Music loss':'Error when predicting the next music tokens. Compare trends within the same training setup.',
+ 'DiT flow loss':'Error in the DiT training objective. Compare within the same run and listen to saved samples.',
+ Epoch:'One pass through the current training split. Refit has its own epoch count.',
+ 'Optimizer step':'A weight update after accumulating gradients. This can cover several examples.',
+ 'Time left in phase':'Estimate from recent step times. Later phases and previews may add time.',
+ 'Validation loss':'Error on held-out tracks. Use this with listening tests to judge generalization.',
+ 'Training loss':'Error on training examples. Lower values alone do not guarantee better sound.',
+ 'Learning rate':'Current update rate, including the schedule and warmup.',
+ 'GPU memory':'Video memory used on the selected graphics card.'
+}
+function dashboardTip(el){
+ if(!el)return ''
+ const [action,value]=(el.dataset.action||'').split(':')
+ if(action==='page')return pageTips[value]
+ if(actionTips[action])return actionTips[action]
+ if(controlTips[el.id])return controlTips[el.id]
+ if(el.dataset.section)return 'Insert ['+el.dataset.section+'] at the cursor in your lyrics.'
+ if(el.matches('[data-seek]'))return 'Play from the start of this detected vocal line.'
+ if(el.matches('.stats>div'))return metricTips[el.firstElementChild?.textContent]||'Current value for the selected run. A dash means no measurement is available yet.'
+ if(el.matches('.renderStages span'))return ['Load models and plan the song.','Generate music tokens with the LM.','Render audio latents with the selected DiT.','Turn the rendered latents into a stereo waveform.','Write audio files and finish any selected filtering.'][[...el.parentElement.children].indexOf(el)]
+ if(el.matches('progress,.renderPct'))return 'Progress for this task. Time estimates update as measurements arrive.'
+ if(el.matches('.queueItem'))return el.classList.contains('waiting')?'Waiting for the GPU. Jobs run in this order.':'Job details and elapsed time. The queue runs one job at a time.'
+ if(el.matches('summary'))return 'Expand or collapse '+el.textContent.trim().split(' · ')[0]+'.'
+ if(el.matches('a[download],a[href^="/"]'))return 'Download this local file. The original remains in Studio.'
+ if(el.matches('a[href^="http"]'))return 'Open the linked documentation in your browser.'
+ if(el.matches('button[type=submit]'))return ({render:'Add the current song to the shared GPU queue.',train:'Review the settings and disk estimate before queuing training.',edit:'Save caption, lyric and split edits for this recording.',create:'Create the new dataset locally.',separate:'Generate separate vocal and backing tracks without changing the source.'})[el.form?.id]
+ if(el.matches('.pickTok')||el.querySelector('.pickTok'))return 'Include this tokenizer in the comparison. Each selected tokenizer gets a separate run.'
+ if(el.closest('.choices'))return 'Choose LM for musical patterns and style, DiT for audio texture, or both for separate adapters.'
+ if(el.closest('.versions'))return actionTips.listenVersion
+ if(el.matches('select[aria-label="Filter strength"]'))return fieldHelp.hissyfilter
+ if(el.matches('label'))el=el.querySelector('input,select,textarea')
+ if(!el)return ''
+ if(el.id==='genre')return fieldHelp.genre
+ if(el.id==='keyText')return fieldHelp.keyscale
+ const id=el.name||''
+ return controlTips[el.id]||fieldHelp[id]||fieldHelp[id.replace(/^(sample|dit)_/,'')]||({
+ dataset:controlTips.dataset,name:'Name the new training run and its output directory.',n:'Give this dataset a unique local name.',
+ copy:'Start from a copy of the selected dataset.',target:'Choose which dataset receives the exported audio.',
+ voice:'Assign the singer for this line after listening.',start:'Start time of this line in seconds.',end:'End time of this line in seconds.',
+ text:'Correct the words sung in this segment.',approved:'Mark this lyric line as reviewed.',i:controlTips.stemtrack
+ })[id]||''
+}
+let dashboardOwner,tipDelay
+function hideDashboardTip(){
+ clearTimeout(tipDelay)
+ if(dashboardOwner&&!helpOwner){
+  if(dashboardOwner.getAttribute('aria-describedby')==='fieldTip')dashboardOwner.removeAttribute('aria-describedby')
+  helpBubble.hidden=true
+ }
+ dashboardOwner=null
+}
+function scheduleTip(e){
+ const el=e.target.closest('button,a,summary,label,input,textarea,select,[data-seek],canvas,progress,.stats>div,.renderStages span,.renderPct,.queueItem,#device,#connection,#promptCount,#fitStatus')
+ if(el===dashboardOwner)return
+ hideDashboardTip()
+ if(!el||helpOwner||e.target.closest('.helpLabel'))return
+ const text=dashboardTip(el)
+ if(!text)return
+ dashboardOwner=el
+ tipDelay=setTimeout(()=>{
+  if(!el.isConnected||helpOwner||dashboardOwner!==el)return
+  const r=el.getBoundingClientRect()
+  const parent=el.closest('dialog')||document.body
+  if(helpBubble.parentNode!==parent)parent.append(helpBubble)
+  helpBubble.textContent=text
+  helpBubble.hidden=false
+  if(!el.hasAttribute('aria-describedby'))el.setAttribute('aria-describedby','fieldTip')
+  const w=helpBubble.offsetWidth,h=helpBubble.offsetHeight
+  helpBubble.style.left=Math.max(10,Math.min(innerWidth-w-12,r.left))+'px'
+  helpBubble.style.top=Math.max(8,r.bottom+h+14>innerHeight?r.top-h-7:r.bottom+7)+'px'
+ },450)
+}
+document.addEventListener('pointerover',e=>{if(e.pointerType==='mouse')scheduleTip(e)})
+document.addEventListener('pointerout',e=>{if(dashboardOwner&&!dashboardOwner.contains(e.relatedTarget))hideDashboardTip()})
+document.addEventListener('focusin',e=>{if(e.target.matches(':focus-visible'))scheduleTip(e)})
+document.addEventListener('focusout',hideDashboardTip)
+document.addEventListener('pointerdown',hideDashboardTip,true)
+document.addEventListener('keydown',hideDashboardTip,true)
+window.addEventListener('scroll',hideDashboardTip,true)
+window.addEventListener('resize',hideDashboardTip)
 
 
 const input=(label,k,v='',attrs='',type='text')=>`<label>${helpLabel(label,k)}<input type="${type}" name="${k}" value="${esc(v)}" ${attrs}></label>`
@@ -308,7 +462,7 @@ function syncRenderer(){
   steps.value=steps.dataset.previous;sampler.value=sampler.dataset.previous
  }
  steps.disabled=sampler.disabled=fast
- modelSummary()
+ modelSummary();updateComposition()
 }
 function syncKing(){
  syncRenderer()
@@ -319,13 +473,310 @@ function syncKing(){
  f.elements.abc.disabled=king
  $('#lmNote').textContent=king?'King generates music directly. ABC is off.':state.components?.['king-balance']||state.components?.['king-diverse']?'Flash supports optional ABC score generation.':'Install optional King models in Settings.'
 }
+// Editable starting points, not constraints on the genre.
+const exampleStyle='Acoustic folk, clear lead vocal, fingerpicked guitar and brushed drums'
+const styles={
+ 'Rap':[92,'D minor'],'Reggae':[78,'G major'],'Hip-hop':[90,'A minor'],'Trap':[140,'F minor'],
+ 'Dancehall':[100,'B minor'],'Reggaeton':[96,'C minor'],'Afrobeats':[106,'G major'],
+ 'R&B':[82,'E♭ major'],'Soul':[88,'F major'],'Pop':[116,'C major'],'Synthpop':[112,'A minor'],
+ 'Rock':[124,'E minor'],'Metal':[150,'D minor'],'Indie rock':[118,'G major'],
+ 'Country':[102,'D major'],'Folk':[96,'G major'],'Nordic folk':[105,'B minor'],
+ 'Blues':[84,'A major'],'Jazz':[120,'B♭ major'],'Acoustic ballad':[72,'C major'],
+ 'House':[124,'A minor'],'Techno':[132,'F minor'],'Trance':[138,'G minor'],
+ 'Drum and bass':[174,'F# minor'],'Lo-fi':[76,'E minor'],'Ambient':[65,'D major']
+}
+Object.assign(fieldHelp,{
+ genre:'Choose an editable starting point for the key and tempo. A style tag is added to the description. Custom removes the suggested tag and lets you choose any values.',
+ keyscale:'Choose a major or minor key, type its first letters to jump through the menu, or choose Other for a custom scale. Auto leaves the key to Flash.'
+})
+const roots=['C','C#','D♭','D','D#','E♭','E','F','F#','G♭','G','G#','A♭','A','A#','B♭','B']
+const scaleChoices=['major','minor'].map(mode=>roots.map(root=>root+' '+mode))
+function keyField(value){
+ return `<label>${helpLabel('Key','keyscale')}<select name="keyscale"><option value="">Auto</option>
+ ${scaleChoices.map((keys,i)=>`<optgroup label="${i?'Minor':'Major'}">${opt(keys,value)}</optgroup>`).join('')}
+ ${value&&!scaleChoices.flat().includes(value)?`<option selected value="${esc(value)}">${esc(value)}</option>`:''}
+ <option value="@other">Other…</option></select></label>
+ <label id="otherKey" hidden>Custom key<input id="keyText" maxlength="40" placeholder="D Dorian"></label>`
+}
+function importKey(value){
+ const sel=$('#render').elements.keyscale
+ if(value&&![...sel.options].some(o=>o.value===value))sel.add(new Option(value,value),sel.options.length-1)
+ sel.value=value
+ syncKey()
+}
+function syncKey(){
+ const other=$('#render').elements.keyscale.value==='@other'
+ $('#otherKey').hidden=!other
+ $('#keyText').required=other
+}
+function chosenKey(){
+ const k=$('#render').elements.keyscale.value
+ return k==='@other'?$('#keyText').value.trim():k
+}
+function genreTag(genre){return genre?genre+', ':''}
+function setGenre(sel){
+ const f=$('#render').elements
+ const last=sel.dataset.last||'',genre=sel.value
+ if(!last&&genre){
+  sel.dataset.example=String(f.caption.value===exampleStyle)
+  if(sel.dataset.example==='true')f.caption.value=''
+  sel.dataset.bpm=f.bpm.value
+  sel.dataset.key=chosenKey()
+ }
+ const old=genreTag(last)
+ if(old&&sel.dataset.tagged==='true'){
+  if(f.caption.value.startsWith(old))f.caption.value=f.caption.value.slice(old.length)
+  else if(f.caption.value===last)f.caption.value=''
+ }
+ if(!genre&&!f.caption.value&&sel.dataset.example==='true')f.caption.value=exampleStyle
+ sel.dataset.tagged=String(!!genre&&!f.caption.value.toLowerCase().startsWith(genre.toLowerCase()+','))
+ if(sel.dataset.tagged==='true')f.caption.value=f.caption.value?genreTag(genre)+f.caption.value:genre
+ if(genre){
+  f.bpm.value=styles[genre][0]
+  importKey(styles[genre][1])
+ }else if(last){
+  f.bpm.value=sel.dataset.bpm||''
+  importKey(sel.dataset.key||'')
+ }
+ sel.dataset.last=genre
+ dirty=true
+ updateComposition()
+}
+document.addEventListener('change',e=>{
+ if(e.target.id==='genre')setGenre(e.target)
+ if(e.target.name==='keyscale')syncKey()
+})
+
+
 function generate(){
  const v=draft?.options||{},m=v.sampling?.music||{},ad=files.filter(f=>f.id.endsWith('safetensors'))
- const selected=chosen||''; const activeAdapter=ad.find(x=>x.id===selected)
- return title('Generate','Compare adapters with the same seed, caption and lyrics.')+`<div id="renderProgress" hidden></div><form id="render" class="grid"><div class="stack"><section class="panel stack"><h2>Song</h2>${input('Song title','song_title',draft?.song_title||draft?.label||'','maxlength="120" placeholder="Optional"')}${area('Description','caption',v.caption??'Acoustic folk, clear lead vocal, fingerpicked guitar and brushed drums',4)}${check('Instrumental','instrumental',v.lyrics==='[Instrumental]')}${area('Custom lyrics','lyrics',v.lyrics==='[Instrumental]'?'':v.lyrics??'[Verse]\nUnderneath the station clock\nI can hear the last train home',10)}<div class="fields">${num('Duration (seconds)','duration',v.duration??30,10,600)}${num('Seed','seed',v.seed??42,0,2147483647)}${input('BPM · optional','bpm',v.bpm??'','min=1 max=300','number')}${input('Key · optional','keyscale',v.keyscale??'','placeholder="C minor"')}${input('Beats per bar','timesignature',v.timesignature??'','placeholder="4"')}${input('Vocal language','language',v.language??'','placeholder="no, en, is…" pattern="[a-z]{2,3}"')}</div></section></div>
- <div class="stack"><section class="panel stack"><h2>Models and adapters</h2>${drop('Base language model','lm_base',[['flash','ACE Music V1 Flash'],...Object.entries(kingNames).filter(([id])=>state.components?.[id]||draft?.lm_base===id)],draft?.lm_base||'flash')}<p id="lmNote"></p><label>${helpLabel('DiT model / merged LoRA','dit')}<select name="dit"><option value="">Original Flash DiT</option>${state.components?.lvw||draft?.dit==='@lvw'?`<option value="@lvw" ${draft?.dit==='@lvw'?'selected':''}>LvW Music f4 · 4 Euler steps</option>`:''}${(state.dit_models||[]).map(k=>`<option value="${esc(k)}" ${(draft?.dit??selectedDit)===k?'selected':''}>${esc(k)}</option>`).join('')}</select></label><p id="ditNote"></p><label>${helpLabel('LM LoRA','adapter')}<select name="adapter"><option value="">No LM LoRA</option>${ad.map(f=>`<option value="${esc(f.id)}" ${selected===f.id?'selected':''}>${esc(f.tokenizer)} · ${esc(f.id.split('/').pop())}</option>`).join('')}</select></label><p id="triggerInfo">${activeAdapter?.trigger?'Trigger · '+esc(activeAdapter.trigger):'Use either component independently or pair both.'}</p><button type="button" id="insertTrigger" ${activeAdapter?.trigger?'':'hidden'}>Insert trigger in description</button>${num('LM strength','scale',draft?.adapter?.scale??1,0,2,.01)}${check('Save MP3 too · 320 kbps','save_mp3',draft?.save_mp3??false)}<div class="modelSummary" id="modelSummary" aria-live="polite"></div><div id="busy"></div>${submit('Generate audio','audio-lines')}</section>
- <section class="panel stack"><h2>Sampling</h2>${filterOptions().length?drop('Save an extra filtered WAV','hissyfilter',[['0','Off'],...filterOptions().map(v=>[String(v),filterName(v)])],String(draft?.hissyfilter||0)):btn('settings','Get audio filters','download','compact')}<div class="fields">${select('Sampler','sampler',['midpoint','euler','ab3'],v.sampler)}${num('Steps','steps',v.steps??16,1,100)}${num('CFG','cfg_scale',v.cfg_scale??1,1,20,.1)}${num('Temperature','temperature',m.temperature??1,.05,2,.01)}${num('Top K','top_k',m.top_k??100,1,1000)}${num('Top P','top_p',m.top_p??.95,.01,1,.01)}${num('Repetition penalty','penalty',m.penalty??1.2,1,2,.01)}${num('Penalty window','window',m.window??50,0,100)}</div>${check('Generate ABC score first','abc',v.abc)}</section></div></form>`
+ const selected=chosen||'',active=ad.find(x=>x.id===selected),instrumental=v.lyrics==='[Instrumental]'
+ const renderer=draft?.dit??selectedDit
+ const renderers=[['','Original Flash DiT']]
+ if(state.components?.lvw||renderer==='@lvw')renderers.push(['@lvw','LvW Music f4 · 4 Euler steps'])
+ for(const name of state.dit_models||[])renderers.push([name,name])
+ const bases=[['flash','ACE Music V1 Flash'],...Object.entries(kingNames).filter(([id])=>state.components?.[id]||draft?.lm_base===id)]
+ const adapterList=[['','No LM LoRA'],...ad.map(f=>[f.id,f.id.split('/').pop().replace(/\.safetensors$/,'')+' · '+(f.id.includes('/checkpoints/')?f.id.split('/').slice(1,-1).join(' / '):f.tokenizer)])]
+ return title('Generate','',`<label class="row"><input type="checkbox" id="shareText">Include song text</label><button id="exportSong" class="compact">${icon('download')}Export settings</button><button id="importSong" class="compact">${icon('upload')}Import settings</button><input type="file" id="loadSong" accept=".json" hidden>`)+`
+ <div id="renderProgress" hidden></div>
+ <form id="render" class="composer">
+ <div class="songSheet">
+ <section class="composePart">
+ <div class="between"><h2>${icon('music')}Song</h2>${check('Instrumental','instrumental',instrumental)}</div>
+ ${input('Song title','song_title',draft?.song_title||draft?.label||'','maxlength="120" placeholder="Untitled song"')}
+ ${area('Style and description','caption',v.caption??exampleStyle,3)}
+ <div id="lyricEditor">
+ <div class="between"><label for="songLyrics">${helpLabel('Lyrics','lyrics')}</label><div class="sectionKeys">${['Verse','Chorus','Bridge','Outro'].map(k=>`<button type="button" data-section="${k}">+ ${k}</button>`).join('')}</div></div>
+ <textarea id="songLyrics" name="lyrics" rows="9" placeholder="Enter lyrics or insert a section above">${esc(instrumental?'':v.lyrics??'[Verse]\nUnderneath the station clock\nI can hear the last train home')}</textarea></div>
+ <div class="between counter"><span id="lyricsState"></span><span id="promptCount"></span></div>
+ </section>
+ <section class="composePart"><h2>${icon('metronome')}Arrangement</h2>
+ <div id="fitTools">
+ <div class="between"><label class="row"><input type="checkbox" id="autoFit">${helpLabel('Auto duration','autoFit')}</label>
+ <select aria-label="Vocal pace" id="pace"><option value="75">Slow · 75 words/min</option><option value="110" selected>Moderate · 110 words/min</option><option value="160">Fast · 160 words/min</option></select></div>
+ <p id="fitStatus"></p><label class="row" id="splitRow" hidden><input type="checkbox" id="splitSong">Split into separate songs</label></div>
+ <div class="arrange"><label>${helpLabel('Genre preset','genre')}<select id="genre"><option value="">Custom</option>${opt(Object.keys(styles),'')}</select></label>${num('Duration (s)','duration',v.duration??30,10,600)}${input('BPM','bpm',v.bpm??'','min=1 max=300 placeholder="Auto"','number')}${keyField(v.keyscale||'')}${input('Beats per bar','timesignature',v.timesignature??'','placeholder="4" maxlength="10"')}${input('Vocal language','language',v.language??'','placeholder="en, nl, el…" pattern="[a-z]{2,3}"')}</div></section>
+ </div>
+ <div class="modelSheet">
+ <section class="composePart"><h2>${icon('layers')}Models and adapters</h2>
+ ${drop('Base language model','lm_base',bases,draft?.lm_base||'flash')}
+ <div class="lmPair">${drop('LM LoRA','adapter',adapterList,selected)}${num('LM strength','scale',draft?.adapter?.scale??1,0,2,.01)}</div>
+ <div class="between triggerRow"><p id="triggerInfo">${active?.trigger?'Trigger · '+esc(active.trigger):''}</p><button class="compact" type="button" id="insertTrigger" ${active?.trigger?'':'hidden'}>Insert trigger</button></div>
+ ${drop('DiT model / merged LoRA','dit',renderers,renderer)}
+ <p id="ditNote"></p></section>
+ <section class="composePart"><div class="between"><h2>${icon('sliders-horizontal')}Sampling</h2><button class="compact" type="button" id="randomSeed">${icon('shuffle')}New seed</button></div>
+ <div class="sampleGrid">${num('Seed','seed',v.seed??42,0,2147483647)}${select('Sampler','sampler',['midpoint','euler','ab3'],v.sampler)}${num('Steps','steps',v.steps??16,1,100)}</div>
+ <details class="advanced"><summary>Advanced sampling</summary><div class="fields">
+ ${num('CFG','cfg_scale',v.cfg_scale??1,1,20,.1)}${num('Temperature','temperature',m.temperature??1,.05,2,.01)}${num('Top K','top_k',m.top_k??100,1,1000)}${num('Top P','top_p',m.top_p??.95,.01,1,.01)}${num('Repetition penalty','penalty',m.penalty??1.2,1,2,.01)}${num('Penalty window','window',m.window??50,0,100)}
+ </div>${check('Generate ABC score first','abc',v.abc)}<p id="lmNote"></p></details></section>
+ <section class="composePart"><h2>${icon('headphones')}Output</h2>
+ ${filterOptions().length?drop('Additional filtered copy','hissyfilter',[['0','Off'],...filterOptions().map(x=>[String(x),filterName(x)])],String(draft?.hissyfilter||0)):btn('settings','Get audio filters','download','compact')}
+ ${check('Save MP3 too · 320 kbps','save_mp3',draft?.save_mp3??false)}</section>
+ </div>
+ <div class="renderBar"><div id="modelSummary" aria-live="polite"></div><div class="renderAction"><div id="busy"></div>${submit('Generate audio','audio-lines')}</div></div>
+ </form>`
 }
+function updateComposition(){
+ const f=$('#render')
+ if(!f)return
+ const {lyrics,caption,instrumental,adapter,scale}=f.elements
+ const silent=instrumental.checked
+ $('#lyricEditor').hidden=silent
+ const length=chars(caption.value)+(silent?14:chars(lyrics.value.trim()))
+ $('#promptCount').textContent=length.toLocaleString()+' / 3,999 characters'
+ const sections=(lyrics.value.match(/^\s*\[[^\]\n]+\]/gm)||[]).length
+ $('#lyricsState').textContent=silent?'Instrumental · lyrics retained while editing':sections+(sections===1?' section':' sections')
+ caption.setCustomValidity(length>promptLimit?'Shorten the description or lyrics to 3,999 characters combined.':'')
+ $('#promptCount').classList.toggle('bad',length>promptLimit)
+ scale.disabled=!adapter.value
+ $('#triggerInfo').parentElement.hidden=$('#insertTrigger').hidden
+ fitSong()
+}
+document.addEventListener('input',e=>{if(e.target.closest('#render'))updateComposition()})
+document.addEventListener('click',e=>{
+ const button=e.target.closest('#randomSeed,[data-section]')
+ if(!button)return
+ const f=$('#render')
+ if(!f)return
+ const field=button.id==='randomSeed'?f.elements.seed:f.elements.lyrics
+ if(button.id==='randomSeed')field.value=crypto.getRandomValues(new Uint32Array(1))[0]>>>1
+ else{
+  const a=field.selectionStart
+  const prefix=a&&!field.value.slice(0,a).endsWith('\n')?'\n\n':''
+  field.setRangeText(prefix+'['+button.dataset.section+']\n',a,a,'end')
+  field.focus()
+ }
+ field.dispatchEvent(new Event('input',{bubbles:true}))
+})
+document.addEventListener('invalid',e=>{const fold=e.target.closest('#render details');if(fold)fold.open=true},true)
+
+const promptLimit=3999
+const chars=s=>Array.from(s).length
+function songSeconds(text,pace){
+ const words=text.replace(/\[[^\]]*\]/g,' ').match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]|[\p{L}\p{N}'’]+/gu)||[]
+ const breaks=(text.match(/^\s*\[[^\]\n]+\]/gm)||[]).length
+ return Math.max(15,5*Math.ceil((words.length*60/pace+12+breaks*3)/5))
+}
+function splitLyrics(text,limit,pace){
+ // Keep sections intact whenever the whole section fits one generation.
+ const parts=[]
+ let current=''
+ const fits=s=>chars(s)<=limit&&songSeconds(s,pace)<=600
+ const add=chunk=>{
+  const next=current?current+'\n'+chunk:chunk
+  if(fits(next)){current=next;return true}
+  if(!fits(chunk))return false
+  if(current.trim())parts.push(current.trim())
+  current=chunk
+  return true
+ }
+ for(const block of text.split(/\n(?=[ \t]*\[[^\]\n]+\])/)){
+  if(fits(block)){add(block);continue}
+  const lines=block.split('\n')
+  if(/^\s*\[[^\]]+\]\s*$/.test(lines[0])&&lines.length>1)lines.splice(0,2,lines.slice(0,2).join('\n'))
+  for(const line of lines)if(!add(line))return []
+ }
+ if(current.trim())parts.push(current.trim())
+ return parts
+}
+function lyricPlan(){
+ const f=$('#render').elements
+ const pace=Number($('#pace').value),lyrics=f.lyrics.value.trim(),space=promptLimit-chars(f.caption.value)
+ const seconds=songSeconds(lyrics,pace)
+ const parts=lyrics.length>50000?[]:seconds<=600&&chars(lyrics)<=space?[lyrics]:splitLyrics(lyrics,space,pace)
+ const split=parts.length>1&&parts.length<=12&&$('#splitSong').checked&&!f.instrumental.checked
+ return {seconds,parts,pace,split}
+}
+function fitSong(){
+ const {duration,instrumental,lyrics,caption}=$('#render').elements
+ const {seconds,parts,pace,split}=lyricPlan()
+ const enabled=!instrumental.checked&&lyrics.value.trim()
+ const auto=$('#autoFit').checked&&!!enabled
+ $('#fitTools').hidden=!enabled
+ $('#splitRow').hidden=!(parts.length>1&&parts.length<=12)
+ if($('#splitRow').hidden)$('#splitSong').checked=false
+ if(auto&&!split)duration.value=Math.min(seconds,600)
+ if(split)duration.value=songSeconds(parts[0],pace)
+ duration.readOnly=!!(auto||split)
+ if(split){
+  caption.setCustomValidity('')
+  $('#promptCount').classList.remove('bad')
+  $('#promptCount').textContent=parts.length+' parts · each within limit'
+  $('#fitStatus').textContent=parts.map((p,i)=>'Part '+(i+1)+' · '+songSeconds(p,pace)+'s').join('   /   ')
+ }else if(!parts.length&&enabled)$('#fitStatus').textContent='Shorten the description or break long lines before splitting.'
+ else if(parts.length>12)$('#fitStatus').textContent='More than 12 parts. Divide the lyrics into smaller batches.'
+ else if(parts.length>1)$('#fitStatus').textContent='Over the text or duration limit. Split into '+parts.length+' separate songs or shorten the lyrics.'
+ else $('#fitStatus').textContent='Estimated '+time(seconds)+(seconds>Number(duration.value)?' · May cut off lyrics':' · Includes space for breaks')
+ if(!caption.value.trim()||chars(caption.value)>3200)caption.setCustomValidity('Enter a description between 1 and 3,200 characters.')
+ if(!split&&enabled&&seconds>600&&auto)lyrics.setCustomValidity('Split the lyrics or turn off automatic duration to set a shorter time.')
+ else lyrics.setCustomValidity('')
+ $('.renderAction').dataset.output=(split?parts.length+' songs':(duration.value||'—')+'s')+' · '+(fOutput())
+}
+function fOutput(){return $('#render').elements.save_mp3.checked?'WAV + MP3':'WAV'}
+async function queueComposition(d){
+ const {parts,pace,split}=lyricPlan()
+ if(!split)return api('render',d)
+ if(!confirm('Queue '+parts.length+' separate songs? Each starts a new performance. They may sound different.'))return null
+ const entries=parts.map((lyrics,i)=>({...d,lyrics,duration:songSeconds(lyrics,pace),song_title:(d.song_title||'Untitled song').slice(0,100)+' - Part '+(i+1)}))
+ return api('render-parts',entries)
+}
+function exportSettings(kind,settings){
+ const a=document.createElement('a')
+ a.download='flash-'+kind+'.json'
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,kind,settings},null,2)],{type:'application/json'}))
+ a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),1500)
+}
+function writeGeneration(){
+ const d={}
+ for(const el of $('#render').elements){
+  if(!el.name||(!$('#shareText').checked&&['song_title','caption','lyrics'].includes(el.name)))continue
+  d[el.name]=el.type==='checkbox'?el.checked:el.value
+ }
+ d.genre=$('#genre').value
+ d.keyscale=chosenKey()
+ d.autoFit=$('#autoFit').checked
+ d.pace=$('#pace').value
+ exportSettings('generation',d)
+}
+async function readGeneration(file){
+ if(!file||file.size>512000)throw Error('Choose a generation JSON file smaller than 500 KB.')
+ const {version,kind,settings:d}=JSON.parse(await file.text())
+ if(kind!=='generation'||version!==1||!d||!Object.hasOwn(d,'lm_base'))throw Error('Choose a Flash generation preset.')
+ const f=$('#render'),missing=[],updates=[]
+ for(const el of f.elements){
+  if(!el.name||!Object.hasOwn(d,el.name))continue
+  let value=d[el.name]
+  if(el.type==='checkbox'?typeof value!=='boolean':typeof value!=='string')throw Error('Invalid setting for '+el.name)
+  if(el.name==='adapter'&&value&&![...el.options].some(o=>o.value===value)){
+   const matches=[...el.options].filter(o=>o.value.endsWith('/'+value.split('/').pop()))
+   if(matches.length===1)value=matches[0].value
+  }
+  if(el.name==='keyscale'){
+   if(value.length>40||value==='@other'||/[\r\n]/.test(value))throw Error('Invalid key')
+   continue
+  }
+  if(el.tagName==='SELECT'&&![...el.options].some(o=>o.value===value)){
+   if(!['adapter','dit','lm_base','hissyfilter'].includes(el.name))throw Error('Unknown '+el.name)
+   missing.push(value.split('/').pop())
+   value=el.options[0].value
+  }
+  if(el.type==='number'&&(value===''?el.required:!Number.isFinite(+value)||+value<+el.min||+value>+el.max))throw Error('Invalid '+el.name)
+  updates.push([el,value])
+ }
+ if(missing.length&&!confirm('Unavailable here: '+missing.join(', ')+'. Use the default choices for these settings?'))return
+ if(!f.isConnected||dirty&&!confirm('Replace the current settings with this preset?'))return
+ for(const [el,value] of updates)if(el.type==='checkbox')el.checked=value;else el.value=value
+ const genre=$('#genre'),tag=Object.hasOwn(styles,d.genre)?d.genre:''
+ const prev=genreTag(genre.dataset.last)
+ if(!Object.hasOwn(d,'caption')&&prev&&genre.dataset.tagged==='true'){
+  if(f.elements.caption.value.startsWith(prev))f.elements.caption.value=f.elements.caption.value.slice(prev.length)
+  else if(f.elements.caption.value===genre.dataset.last)f.elements.caption.value=''
+ }
+ genre.value=tag;genre.dataset.last=tag;genre.dataset.key='';genre.dataset.bpm=''
+ if(tag&&!Object.hasOwn(d,'caption')&&f.elements.caption.value!==tag&&!f.elements.caption.value.startsWith(genreTag(tag))){
+  f.elements.caption.value=f.elements.caption.value===exampleStyle?tag:genreTag(tag)+f.elements.caption.value
+ }
+ genre.dataset.tagged=String(!!tag&&(f.elements.caption.value===tag||f.elements.caption.value.startsWith(genreTag(tag))))
+ importKey(d.keyscale||'')
+ $('#autoFit').checked=d.autoFit===true
+ $('#splitSong').checked=false
+ $('#pace').value=['75','110','160'].includes(d.pace)?d.pace:'110'
+ f.elements.steps.disabled=f.elements.sampler.disabled=false
+ f.elements.adapter.dispatchEvent(new Event('change',{bubbles:true}))
+ syncLyrics();syncKing();updateComposition();dirty=true
+ toast('Settings imported. Review your song before generating.')
+}
+document.addEventListener('change',async e=>{
+ if(e.target.id!=='loadSong')return
+ const file=e.target.files[0];e.target.value=''
+ if(file)try{await readGeneration(file)}catch(err){toast(err.message,true)}
+})
+document.addEventListener('click',e=>{
+ if(e.target.closest('#exportSong'))writeGeneration()
+ if(e.target.closest('#importSong'))$('#loadSong').click()
+})
+
 function filterOptions(){return [...(state.components?.hissyfilter?[.5,1,1.5]:[]),...(state.components?.luni?['luni']:[])]}
 function filterName(v){return v==='luni'?'Luni SpecRefiner':'Hissyfilter '+Number(v).toFixed(1)+'×'}
 function songTitle(f){return f.settings?.song_title||f.settings?.label||''}
@@ -490,7 +941,14 @@ async function tick(){try{await refresh()}catch(e){$('#connection').textContent=
 document.onclick=async e=>{
  if(e.target.id==='insertTrigger'){
  const tr=files.find(x=>x.id===$('[name=adapter]').value)?.trigger,field=$('[name=caption]')
- if(tr&&!field.value.startsWith(tr)){field.value=tr+', '+field.value;dirty=true}
+ if(tr&&!field.value.startsWith(tr)){
+  const genre=$('#genre'),tag=genreTag(genre.value)
+  if(genre.dataset.tagged==='true'&&field.value.startsWith(tag)){
+   const content=field.value.slice(tag.length)
+   if(!content.startsWith(tr))field.value=tag+tr+', '+content
+  }else field.value=tr+', '+field.value
+  dirty=true;updateComposition()
+ }
  return
  }
  const b=e.target.closest('[data-action]');if(!b)return
@@ -566,7 +1024,7 @@ document.onchange=async e=>{
  if(t.name==='adapter'){
  const tr=files.find(x=>x.id===t.value)?.trigger
  $('#triggerInfo').textContent=tr?'Trigger · '+tr:'No trigger required'
- $('#insertTrigger').hidden=!tr
+ $('#insertTrigger').hidden=!tr;updateComposition()
  }
  if(t.name==='method')$('[name=overlap]').disabled=t.value==='demucs'
  if(t.id==='run'){run=t.value;state=await api('status?n='+url(run));await show('Monitor')}
@@ -588,7 +1046,7 @@ document.onsubmit=async e=>{
  for(let el of f.elements)if(el.name)d[el.name]=el.type==='checkbox'?el.checked:el.type==='number'?(el.value===''?null:+el.value):el.value
  if(d.sample_instrumental)d.sample_lyrics='[Instrumental]'
  delete d.sample_instrumental
- if(d.instrumental)d.lyrics='[Instrumental]'
+ if(d.instrumental)d.lyrics='[Instrumental]';else if(f.id==='render')d.lyrics=d.lyrics.trim()
  delete d.instrumental
  if(f.id==='separate'){
  await api('separate?n='+url(dataset)+'&i='+d.i+'&device='+d.device+'&method='+d.method+'&overlap='+d.overlap,{})
@@ -598,9 +1056,16 @@ document.onsubmit=async e=>{
  if(f.id==='edit'){await api('edit?n='+url(dataset)+'&i='+idx,d);dirty=false;rows[idx]={...rows[idx],...d};list();toast('Track saved')}
  if(f.id==='render'){
   if(f.id==='render'&&!d.lyrics.trim())return toast('Enter lyrics or select Instrumental.',true)
-  const reply=await api(f.id,d);dirty=false
+  d.keyscale=chosenKey()
+  const send=f.querySelector('button[type=submit]')
+  if(send.disabled)return
+  send.disabled=true
+  let reply
+  try{reply=await queueComposition(d)}finally{send.disabled=false}
+  if(!reply)return
+  dirty=false
 
-  await refresh();await show('Monitor');toast(reply?.queued?'Song added to queue':'Job started')
+  await refresh();await show('Monitor');toast(reply?.queued?reply.queued.length+' added to queue':'Job started')
  }
 }
 document.addEventListener('play',e=>{if(e.target.tagName==='AUDIO')document.querySelectorAll('audio').forEach(player=>{if(player!==e.target)player.pause()})},true)

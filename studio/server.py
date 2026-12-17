@@ -521,27 +521,38 @@ class Render(BaseModel):
     bpm:int|None=Field(default=None,ge=1,le=300)
 @app.post('/render')
 def render(d:Render):
+    return render_parts([d])
+
+@app.post('/render-parts')
+def render_parts(entries:list[Render]):
+    check(1<=len(entries)<=12,'Queue between 1 and 12 songs at once.')
     with lock:
-        check(shutil.disk_usage(R).free>5*2**30,'Free at least 5 GiB first')
-        check(d.lm_base=='flash' or components.ready().get(d.lm_base),'Install the selected King model in Settings first.')
-        check(d.lm_base=='flash' or not d.abc,'King models require ABC off.')
-        if d.dit=='@lvw':
-            check(components.ready()['lvw'],'Install LvW in Settings first.')
-            check(d.sampler=='euler' and d.steps==4,'LvW requires 4 Euler steps.')
-        elif d.dit:check((J/name(d.dit)/'merged/ready.json').is_file(),'Merged DiT unavailable')
-        check(not d.adapter or (d.adapter in files() and d.adapter.endswith('.safetensors')),'Unknown adapter')
-        check(len(d.lyrics)+len(d.caption)<4000,'Shorten caption or lyrics')
-        check(d.hissyfilter in (0,.5,1.,1.5,'luni'),'Unsupported strength')
-        check(not d.hissyfilter or components.ready()['luni' if d.hissyfilter=='luni' else 'hissyfilter'],'Install the selected filter in Settings first.')
-        p=R/'logs'/('request-'+uuid.uuid4().hex+'.json')
-        save(p,d.model_dump())
-        item=dict(action='Generating',name=p.stem,request=p.name,title=d.song_title.strip() or 'Untitled song',
-                  lm=d.lm_base,adapter=Path(d.adapter).stem if d.adapter and d.scale else '',dit=d.dit,
-                  duration=d.duration,mp3=d.save_mp3,created=time.time())
         q=queue_state()
-        q['pending'].append(item)
+        items=[]
+        for d in entries:
+            check(shutil.disk_usage(R).free>5*2**30,'Free at least 5 GiB first')
+            check(d.lm_base=='flash' or components.ready().get(d.lm_base),'Install the selected King model in Settings first.')
+            check(d.lm_base=='flash' or not d.abc,'King models require ABC off.')
+            if d.dit=='@lvw':
+                check(components.ready()['lvw'],'Install LvW in Settings first.')
+                check(d.sampler=='euler' and d.steps==4,'LvW requires 4 Euler steps.')
+            elif d.dit:check((J/name(d.dit)/'merged/ready.json').is_file(),'Merged DiT unavailable')
+            check(not d.adapter or (d.adapter in files() and d.adapter.endswith('.safetensors')),'Unknown adapter')
+            check(len(d.lyrics)+len(d.caption)<4000,'Shorten caption or lyrics')
+            check(d.hissyfilter in (0,.5,1.,1.5,'luni'),'Unsupported strength')
+            check(not d.hissyfilter or components.ready()['luni' if d.hissyfilter=='luni' else 'hissyfilter'],'Install the selected filter in Settings first.')
+            check(d.caption.strip() and d.lyrics.strip(),'Enter a description and lyrics.')
+        for d in entries:
+            p=R/'logs'/('request-'+uuid.uuid4().hex+'.json')
+            save(p,d.model_dump())
+            item=dict(action='Generating',name=p.stem,request=p.name,title=d.song_title.strip() or 'Untitled song',
+                      lm=d.lm_base,adapter=Path(d.adapter).stem if d.adapter and d.scale else '',dit=d.dit,
+                      duration=d.duration,mp3=d.save_mp3,created=time.time())
+            items.append(item)
+        q['pending'].extend(items)
         save(Q,q)
-        return dict(queued=[item['title']],request=p.name)
+        return dict(queued=[j['title'] for j in items],request=items[0]['request'])
+
 @app.get('/stems')
 def stems():
     result=[]

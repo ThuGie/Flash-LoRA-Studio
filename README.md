@@ -34,7 +34,13 @@ Test machine — Windows 11, RTX 2080 Ti (11 GB), 32 GB RAM. Allow **50 GB free*
 
 ![Reviewing the training queue](docs/queue.png)
 
-## Follow a generation
+## Generate and share settings
+
+Choose a **Genre preset** such as Rap or Reggae to set an editable BPM and key. **Custom** lets you set your own.\n\nUse **Auto duration** to estimate song length from lyrics and pace. Timing varies by performance. For long prompts, **Split into separate songs** queues independent parts, each with its own performance.
+
+**Export settings** and **Import settings** work on Generate and Training. The JSON files reference local models by name. Weights, audio and training datasets stay local. Song text, sample text and trigger phrases are optional. Review the file for identifying model names before sharing.
+
+![Song editor and model choices](docs/generate.png)
 
 Hover over a setting or tap **?** for help. Choose one **LM LoRA** and one **DiT model / merged LoRA** independently. The summary shows both active choices.
 

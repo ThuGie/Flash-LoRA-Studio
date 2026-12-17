@@ -113,6 +113,14 @@ with tempfile.TemporaryDirectory(dir=s.R/'logs') as tmp:
         s.queue_song(first,'remove')
         s.queue_song(second,'remove')
         assert s.queue_state()['hold']
+        pending=s.queue_state()['pending']
+        broken=song.model_copy(update={'lyrics':' '})
+        try:s.render_parts([song,broken]);raise RuntimeError('Invalid split accepted')
+        except HTTPException:pass
+        assert s.queue_state()['pending']==pending
+        batch=s.render_parts([song,song.model_copy(update={'song_title':'Part two'})])
+        assert batch['queued']==['Second','Part two']
+        for part in s.queue_state()['pending'][-2:]:s.queue_song(part['request'],'remove')
         s.set_hold(False)
     d.name='Isolated'
     d.target='dit'

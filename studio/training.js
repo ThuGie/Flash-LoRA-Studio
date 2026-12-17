@@ -14,7 +14,7 @@ async function training(){
  const rec=options.benchmark
  const tok=options.tokenizers.filter(x=>x.ready)
  const starting=tok[0]?.id
- view.innerHTML=title('New training run','ACE Music V1 Flash · LoRA training',btn('saveplan','Save preset','save')+btn('loadplan','Load preset','folder-open'))+`
+ view.innerHTML=title('New training run','ACE Music V1 Flash · LoRA training',`<label class="row"><input type="checkbox" id="trainText">Include sample text and trigger</label>`+btn('saveplan','Export settings','download')+btn('loadplan','Import settings','upload'))+`
  <form id="train" class="grid" novalidate>
  <div class="stack">
  <section class="panel stack">
@@ -163,25 +163,33 @@ function bindTraining(options){
  }
  $('[data-action=saveplan]').onclick=()=>{
   const d=data()
-  for(let k of ['name','dataset','sample_caption','sample_lyrics','trigger'])delete d[k]
-  const link=document.createElement('a');link.download='flash-training.json';link.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,settings:d},null,2)],{type:'application/json'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
-  toast('Saved settings without dataset names, prompts or lyrics.')
+  delete d.name;delete d.dataset
+  d.samples=f.samples.checked&&!f.samples.disabled
+  d.sample_instrumental=f.sample_instrumental.checked&&d.samples
+  const include=$('#trainText').checked
+  if(!include)for(const k of ['sample_caption','sample_lyrics','trigger'])delete d[k]
+  exportSettings('training',d)
+  toast(include?'Exported with sample text and trigger.':'Exported without dataset, prompt or lyrics.')
  }
  $('[data-action=loadplan]').onclick=()=>$('#loadConfig').click()
  $('#loadConfig').onchange=async e=>{
   const file=e.target.files[0];if(!file)return
   try{
    if(file.size>50000)throw Error()
-   const {version,settings:d}=JSON.parse(await file.text())
+   const {version,kind,settings:d}=JSON.parse(await file.text())
+   if(kind&&kind!=='training')throw Error()
    if(d.dit_encoder==='luni'&&!state.components?.luni)throw Error()
    if(d.dit_encoder==='ms2'&&!state.components?.ms2)throw Error()
    if(version!==1||!['lm','dit','both'].includes(d.target)||!Array.isArray(d.tokenizers)||!d.tokenizers.length||!d.tokenizers.every(id=>options.tokenizers.some(x=>x.ready&&x.id===id)))throw Error()
+   if(dirty&&!confirm('Replace the current training settings?'))return
    const fields=new Set([...form.elements].map(x=>x.name))
    for(let [k,v] of Object.entries(d))if(fields.has(k)&&!['name','dataset','trigger','sample_caption','sample_lyrics','profile','tokenizer'].includes(k)&&['number','string','boolean'].includes(typeof v))set(k,v)
    f.profile.value='custom';f.tokenizer.value=d.tokenizers.length===1?d.tokenizers[0]:'subset'
    for(let x of form.querySelectorAll('.pickTok'))x.checked=d.tokenizers.includes(x.value)
-   f.samples.checked=!!(d.sample_every||d.sample_base||d.sample_end)
-   f.sample_instrumental.checked=false;dirty=true;paint();toast('Preset loaded. Check sample text before queuing.')
+   f.samples.checked=d.samples??!!(d.sample_every||d.sample_base||d.sample_end)
+   for(const k of ['sample_caption','sample_lyrics','trigger'])if(typeof d[k]==='string')set(k,d[k])
+   f.sample_instrumental.checked=d.sample_instrumental===true||d.sample_lyrics==='[Instrumental]'
+   dirty=true;paint();toast('Settings imported. Check your local dataset and sample text.')
   }catch{toast('Invalid preset or missing tokenizer or encoder.',true)}
   e.target.value=''
  }

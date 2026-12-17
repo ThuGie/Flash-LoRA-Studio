@@ -72,3 +72,52 @@
 .modelSummary .line span:last-child{text-align:right;overflow-wrap:anywhere}
 #ditNote,#lmNote{font-size:12px;line-height:1.5;color:var(--quiet)}
 @media(pointer:coarse){.helpDot{width:24px;height:24px}}
+
+.composer{display:grid;grid-template-columns:minmax(0,1.26fr) minmax(390px,1fr);gap:18px;align-items:start}
+.songSheet,.modelSheet{background:var(--panel);border:1px solid var(--border);border-radius:12px;min-width:0}
+.composePart{display:grid;gap:15px;min-width:0;padding:20px 22px}
+.composePart+.composePart{border-top:1px solid var(--border)}
+.composePart h2 svg{color:var(--key);width:18px}
+.composer :is(input,textarea,select){min-width:0}
+.composer input[name=song_title]{font-size:19px;font-weight:550;letter-spacing:-.35px;padding:11px 12px}
+.composer textarea{line-height:1.55;resize:vertical}
+#songLyrics{min-height:235px;line-height:1.75;margin-top:9px}
+.sectionKeys{display:flex;flex-wrap:wrap;gap:4px}
+.sectionKeys button{padding:5px 8px;font-size:12px;background:transparent;color:var(--cool);border-color:transparent}
+.sectionKeys button:hover{background:#263442;border-color:#44617f}
+.counter{color:var(--quiet);font-size:12px;font-variant-numeric:tabular-nums;margin-top:-8px}
+.arrange,.lmPair,.sampleGrid{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.lmPair{grid-template-columns:minmax(0,1fr) 108px}
+.sampleGrid{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) 76px}
+#ditNote,.triggerRow{margin-top:-6px}
+.triggerRow p{color:var(--key);font-size:12px;overflow-wrap:anywhere}
+.advanced{min-width:0}
+.advanced summary{font-size:13px;font-weight:550;color:var(--cool);cursor:pointer}
+.advanced .fields{padding:15px 0}
+.advanced #lmNote{margin-top:7px}
+.renderBar{position:static;grid-row:1;z-index:5;grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:20px;border:1px solid #49433a;background:#202124;border-radius:12px;padding:14px 20px;box-shadow:0 6px 25px #0006}
+#modelSummary{flex:1;min-width:0;display:grid;grid-template-columns:1fr 1.65fr 1.6fr;gap:16px}
+#modelSummary .line{display:grid;gap:4px;justify-content:start;padding:0;border:0;min-width:0;font-size:13px;overflow-wrap:anywhere}
+#modelSummary .line .muted{font-size:11px;letter-spacing:.4px}
+.renderAction{display:grid;gap:4px;min-width:180px;max-width:230px}
+.renderAction:before{content:attr(data-output);font-size:12px;color:var(--quiet);text-align:center}
+.renderAction button{width:100%}
+#busy:empty{display:none}
+.renderAction #busy{font-size:11px;color:var(--key);overflow-wrap:anywhere;text-align:center}
+.composer [hidden]{display:none!important}
+.composer input:disabled,.composer select:disabled{opacity:.55}
+@media(max-width:1120px){.composer{grid-template-columns:minmax(0,1fr) minmax(350px,1fr);gap:12px}.composePart{padding:16px}.arrange{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:970px){.composer{grid-template-columns:minmax(0,1fr)}.arrange{grid-template-columns:repeat(3,minmax(0,1fr))}.renderBar{grid-row:auto;position:static;flex-direction:column;align-items:stretch}.renderAction{max-width:none}}
+@media(max-width:590px){.arrange,.sampleGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.sampleGrid label:first-child{grid-column:1/-1}.sectionKeys{gap:0}.sectionKeys button{padding:6px}.composePart{padding:14px}.lmPair{grid-template-columns:minmax(0,1fr) 104px}.renderBar{padding:16px}#modelSummary{grid-template-columns:1fr;gap:9px}#modelSummary .line{grid-template-columns:78px minmax(0,1fr)}.composer .helpLabel{font-size:12px}.composer :is(input,select,textarea){font-size:16px}}
+
+#pace{width:auto;max-width:100%;font-size:12px;padding:7px}
+#fitStatus{margin-top:5px;font-size:12px;color:var(--quiet)}
+#splitRow{margin-top:10px;color:var(--key)}
+#render input[readonly]{color:var(--key)}
+
+#fieldTip{pointer-events:none}
+#promptCount.bad{color:#ffb6a8}
+#render .renderAction:before{font-variant-numeric:tabular-nums}
+#render .renderBar{box-shadow:none;background:#1c1e20}
+#render summary{list-style-position:inside}
+#render .composePart :is(textarea,input,select):focus-visible{outline:2px solid var(--key);outline-offset:1px}
