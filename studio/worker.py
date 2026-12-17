@@ -8,7 +8,8 @@ w=Path(where)
 def read(p):return json.loads(p.read_text('utf8'))
 def execute(env,*args):
     subprocess.run([str(R/env/'Scripts/python.exe'),'-X','utf8','-u',*args],check=True)
-if action=='Benchmark':execute('.venv','scripts/benchmark.py',str(w))
+if action=='Installing':execute('.venv','studio/components.py',n)
+elif action=='Benchmark':execute('.venv','scripts/benchmark.py',str(w))
 elif action=='Analyzing':
     execute('.venv','studio/analyze.py',str(w))
     if (R/'studio/align.py').exists():execute('.venv','studio/align.py',str(w))

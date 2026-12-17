@@ -188,14 +188,40 @@ async function show(next){
  view.innerHTML=title('Run monitor','Live training metrics from this computer.',`<select aria-label="Run" id="run">${opt(state.jobs,run)}</select>`+btn('page:Training','New run','plus','primary'))+'<div id="overview" class="stack"></div><details class="panel pad"><summary>Process log</summary><pre id="log"></pre></details>'
  monitor()
  }else if(page==='Datasets')await datasets()
+ else if(page==='Stems'&&state.components?.stems===false)view.innerHTML=title(extras.stems[0],extras.stems[1],btn('settings','Install in Settings','download','primary'))
  else if(page==='Stems')await stems()
+ else if(page==='Analyzer'&&state.components?.analysis===false)view.innerHTML=title(extras.analysis[0],extras.analysis[1],btn('settings','Install in Settings','download','primary'))
  else if(page==='Analyzer')await analysis()
  else if(page==='Training')await training()
  else if(page==='Generate'||page==='Library'){;[files,ditFiles]=await Promise.all([api('files'),api('adapters')]);view.innerHTML=page==='Generate'?generate():library();syncLyrics()}
- else view.innerHTML=title('Settings','Installed components and local preferences')+`<div class="grid"><div class="stack"><section class="panel stack"><h2>Optional downloads</h2><p>After setup, run Optional_Audio.bat for stems and analysis or Optional_Scores.bat for non-commercial score extraction. Restart Studio after installing.</p></section><section class="panel stack"><h2>Automatic captions</h2><p>Optional ACE-Step Captioner for Windows. The separate download needs about 7.5 GB on disk. It listens locally to tracks of at least 20 seconds. Existing captions and custom lyrics are preserved.</p><div id="download"></div>${state.captioner?btn('page:Datasets','Open datasets','library'):btn('install','Download captioner','download','primary')}<div id="busy"></div></section><section class="panel"><h2>Local workspace</h2>${line('Engine','ACE Music V1 Flash')+line('Tokenizers',Object.keys(state.presets).length+' supported')+line('Network','Loopback only')+line('Free disk',state.free+' GiB')}<p>Community tokenizer for research, learning and personal projects only.</p></section></div><section class="panel stack"><h2>Monitoring</h2>${select('Refresh interval in seconds','interval',['5','10','30','60'],localStorage.interval||'10')}<p>Refreshes measurements locally. Closing this page leaves the worker running.</p></section></div>`
+ else view.innerHTML=title('Settings','Installed components and local preferences')+`<div class="grid"><div class="stack"><section class="panel stack"><h2>Optional downloads</h2><p>Install once on this computer. Existing files are reused.</p><div id="tools"></div></section><section class="panel stack"><h2>Automatic captions</h2><p>Optional ACE-Step Captioner for Windows. The separate download needs about 7.5 GB on disk. It listens locally to tracks of at least 20 seconds. Existing captions and custom lyrics are preserved.</p><div id="download"></div>${state.captioner?btn('page:Datasets','Open datasets','library'):btn('install','Download captioner','download','primary')}<div id="busy"></div></section><section class="panel"><h2>Local workspace</h2>${line('Engine','ACE Music V1 Flash')+line('Tokenizers',Object.keys(state.presets).length+' supported')+line('Network','Loopback only')+line('Free disk',state.free+' GiB')}<p>Community tokenizer for research, learning and personal projects only.</p></section></div><section class="panel stack"><h2>Monitoring</h2>${select('Refresh interval in seconds','interval',['5','10','30','60'],localStorage.interval||'10')}<p>Refreshes measurements locally. Closing this page leaves the worker running.</p></section></div>`
  chromeUI();icons();window.scrollTo(0,0)
 }
+const extras={
+ stems:['Stem separation','BS-RoFormer and HDemucs for vocals and backing tracks.','1 GB','Stems'],
+ analysis:['Vocal analysis','Align lyrics and estimate voice groups. Includes stem separation.','1.3 GB','Analyzer'],
+ scores:['Score extraction','SheetSage2-Refined for LM training. CC BY-NC 4.0 weights for non-commercial use only.','3 GB','Training']
+}
+function toolCards(){
+ const box=$('#tools')
+ if(!box)return
+ const locked=state.job.action||state.queue.running||state.queue.pending.length
+ const install=$('[data-action="install"]')
+ if(install)install.disabled=!!locked
+ if(!state.components){box.textContent='Reconnect to the updated Studio server to manage downloads.';return}
+ const html=Object.entries(extras).map(([key,[label,desc,size,tab]])=>{
+  const ready=state.components[key],running=state.job.action==='Installing'&&state.job.name===key
+  const failed=!ready&&state.exit&&state.last?.action==='Installing'&&state.last.name===key
+  if(key==='analysis'&&!state.components.stems)size='2.3 GB'
+  const detail=running?state.log.trim().split('\n').at(-1)?.slice(-110)||'Starting…':failed?'Installation failed. Check the process log in Monitor and retry.':ready?'Installed':'Approx. '+size
+  return `<section class="extra"><div class="between"><strong>${label}</strong><span class="${ready?'good':'muted'}">${running?'Installing…':ready?'Installed':size}</span></div><p>${desc}</p>
+   ${running||failed?`<p class="file" role="status">${esc(detail)}</p>`:''}
+   ${ready?btn('page:'+tab,'Open '+tab,'','compact'):`<button type="button" class="compact" data-action="component:${key}" ${locked?'disabled':''}>${icon('download')}${running?'Installing…':failed?'Retry':'Install '+label.toLowerCase()}</button>`}</section>`
+ }).join('')+(locked?'<p>Downloads are available when the current job and queue finish.</p>':'')
+ if(box.dataset.last!==html){box.innerHTML=html;box.dataset.last=html;icons()}
+}
 function chromeUI(){
+ toolCards()
  if($('#stemProgress'))$('#stemProgress').innerHTML=(state.stem_progress||[]).map(r=>'<div class="panel"><h2>'+esc(r.track)+' · Processing</h2>'+meter(r.model==='roformer'?'BS-RoFormer 1297':'HDemucs',r.device.toUpperCase()+' · '+r.percent+'%',r.percent)+'<p>Listen below once this export finishes.</p></div>').join('')
  let g=state.gpu,a=state.job.action
  $('#device').innerHTML=`<span class="good dot">Local GPU</span><strong>${esc(g.name?.replace('NVIDIA GeForce ','')||'Detecting…')}</strong>${g.total?meter('VRAM',(g.used/1024).toFixed(1)+' / '+g.total/1024+' GiB',100*g.used/g.total):''}`
@@ -239,6 +265,13 @@ document.onclick=async e=>{
  }
  const b=e.target.closest('[data-action]');if(!b)return
  const [a,v]=b.dataset.action.split(':')
+ if(a==='component'){
+  const [label,desc]=extras[v]
+  if(!confirm('Install '+label.toLowerCase()+'?\n\n'+desc+(v==='scores'?'\n\nSelect OK to confirm non-commercial use.':'')))return
+  b.disabled=true
+  try{await api('components?key='+url(v)+(v==='scores'?'&noncommercial=true':''),{});await refresh()}finally{b.disabled=false}
+  return
+ }
  if(a==='addstem'){
  const target=$('[name=target]').value,k=v.split('-').at(-1),id=v.slice(0,-k.length-1)
  idx=await api('addstem?n='+url(target)+'&id='+id+'&k='+k,{})

@@ -36,11 +36,16 @@ Test machine — Windows 11, RTX 2080 Ti (11 GB), 32 GB RAM. Allow **50 GB free*
 
 ## Optional tools
 
-- **Settings** downloads the automatic captioner separately.
-- **Optional_Audio.bat** installs stem separation and analysis tools.
-- **Optional_Scores.bat** adds score extraction. SheetSage2-Refined weights are for **non-commercial use only**.
+Open **Settings** in Studio and choose the tools you want. Downloads run one at a time while the training queue is idle. No extra scripts or restart are needed.
 
-Restart Studio after installing extras. Local datasets live in `studio/library`, runs in `projects`, and diagnostics in `logs`. Back these up before moving your installation.
+- **Stem separation** downloads BS-RoFormer and HDemucs (about 1 GB).
+- **Vocal analysis** adds lyric alignment and voice grouping (about 1.3 GB plus stems).
+- **Score extraction** adds SheetSage2-Refined (about 3 GB). Its weights are for **non-commercial use only**.
+- **Automatic captions** downloads the ACE-Step captioner separately (about 7.5 GB).
+
+![Optional downloads in Settings](docs/components.png)
+
+Local datasets live in `studio/library`, runs in `projects`, and diagnostics in `logs`. Back these up before moving your installation.
 
 ## Credits and terms
 

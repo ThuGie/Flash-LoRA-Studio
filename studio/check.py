@@ -51,6 +51,7 @@ with tempfile.TemporaryDirectory(dir=s.R/'logs') as tmp:
     assert s.train(d)['queued']==['Isolated-DiT']
     assert not (s.J/'Isolated').exists()
     d.name='Pair'
+    d.dit_merge=False
     d.target='both'
     d.tokenizers=list(s.SUFFIX)[:2]
     assert len(s.train(d)['queued'])==4

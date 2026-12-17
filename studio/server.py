@@ -8,6 +8,7 @@ R=Path(__file__).resolve().parents[1]
 os.chdir(R)
 sys.path.insert(0,str(R/'trainer-v4'))
 from backend import captioner,paths
+import components
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 lock=threading.RLock()
 D=R/'studio/library'
@@ -221,9 +222,8 @@ class Train(BaseModel):
     shorten:float=Field(default=0,ge=0,le=1)
 @app.get('/training-options')
 def training_options():
-    vendor=R/'trainer-v4/vendor/SheetSage2Refined'
     return dict(tokenizers=[dict(id=k,label=v,ready=paths.tokenizer_ready(k),suffix=SUFFIX[k]) for k,v in PRESETS.items()],
-                encoder=paths.encoder_ready(),scores=(vendor/'installed.json').is_file(),
+                encoder=paths.encoder_ready(),scores=components.ready()['scores'],
                 dit=all((R/'models/dit'/f).exists() for f in ('weights.safetensors','config.json','tokenizer/tokenizer.json')),
                 lm=(R/'models/lm/config.json').is_file(),benchmark=read(R/'logs/recommendation.json') if (R/'logs/recommendation.json').is_file() else None)
 
@@ -238,7 +238,7 @@ def training_plan(d):
     check(not lm or opt['lm'],'Missing Flash LM. Run Setup.bat.')
     check(not dit or opt['dit'],'Missing Flash DiT. Run Setup.bat.')
     check(not (dit or 'flash-audiotok-lm' in keys) or opt['encoder'],'Missing audio encoder. Run Setup.bat.')
-    check(not lm or not d.score_share or opt['scores'],'Run Optional_Scores.bat and restart Studio first.')
+    check(not lm or not d.score_share or opt['scores'],'Install score extraction in Settings first.')
     check(len(d.name)<=43 and name(d.name),'Choose a unique run name up to 43 characters')
     if d.target or d.score_share or dit:d.v4=True
     if d.hq:
@@ -351,6 +351,18 @@ def control(n:str,action:str):
             set_hold(False)
             return answer
         else:check(False,'Invalid control')
+@app.post('/components')
+def install_component(key:str,noncommercial:bool=False):
+    with lock:
+        check(key in components.TOOLS,'Unknown component')
+        check(key!='scores' or noncommercial,'Confirm non-commercial use for SheetSage2')
+        idle()
+        q=queue_state()
+        check(not q.get('running') and not q['pending'],'Wait for the training queue to finish.')
+        check(not components.ready()[key],'Already installed')
+        check(shutil.disk_usage(R).free>(6+components.TOOLS[key])*2**30,'Free more disk space before installing.')
+        return start('Installing',key)
+
 @app.post('/caption')
 def caption(n:str,install:bool=False):
     with lock:
@@ -400,7 +412,7 @@ def status(n:str=''):
         matches=re.findall(r'(?:Vocal extraction|Separated) (\d+) %',tail(log))
         if initial and time.time()-log.stat().st_mtime>240:continue
         stem_progress.append(dict(track=info['song']['name'],device=info['device'],model=info.get('method','demucs'),percent=int(matches[-1]) if matches else 0))
-    return dict(selected=n,dit_models=[p.parent.parent.name for p in J.glob('*/merged/ready.json')],queue=queue_state(),presets=PRESETS,stem_progress=stem_progress,job=running,last=current,exit=proc.poll() if proc else None,paused=(w/'pause').exists() or (w/'dit/pause').exists(),gpu=gpu,ram=psutil.virtual_memory().percent,free=round(shutil.disk_usage(R).free/2**30,1),jobs=jobs(),config=cfg,datasets=[p.parent.name for p in D.glob('*/tracks.json')],tracks=len(read(tracksfile)) if n else 0,events=rows[-5000:],captioner=captioner.installed(),download=round(100*captioner.fetched_bytes()/captioner.total_bytes()),log=tail(R/'logs'/('analyzer.txt' if running.get('action')=='Analyzing' and proc is None else 'run.txt' if running.get('action')=='External run' or (not current and w==R) else 'studio.txt')))
+    return dict(components=components.ready(),selected=n,dit_models=[p.parent.parent.name for p in J.glob('*/merged/ready.json')],queue=queue_state(),presets=PRESETS,stem_progress=stem_progress,job=running,last=current,exit=proc.poll() if proc else None,paused=(w/'pause').exists() or (w/'dit/pause').exists(),gpu=gpu,ram=psutil.virtual_memory().percent,free=round(shutil.disk_usage(R).free/2**30,1),jobs=jobs(),config=cfg,datasets=[p.parent.name for p in D.glob('*/tracks.json')],tracks=len(read(tracksfile)) if n else 0,events=rows[-5000:],captioner=captioner.installed(),download=round(100*captioner.fetched_bytes()/captioner.total_bytes()),log=tail(R/'logs'/('analyzer.txt' if running.get('action')=='Analyzing' and proc is None else 'run.txt' if running.get('action')=='External run' or (not current and w==R) else 'studio.txt')))
 @app.get('/files')
 def inventory():
     return [dict(tokenizer=PRESETS.get(read(J/k.split('/')[1]/'configs/training.json').get('tokenizer','flash-audiotok-lm'),'Other') if k.startswith('projects/') else 'HoppouAI LM',trigger=read(J/k.split('/')[1]/'configs/training.json').get('trigger','') if k.startswith('projects/') else '',id=k,size=p.stat().st_size,date=p.stat().st_mtime,settings=read(p.parent/'settings.json') if p.suffix=='.wav' and (p.parent/'settings.json').exists() else None) for k,p in files().items()]
@@ -467,6 +479,7 @@ def streamstem(id:str,k:str):
 @app.post('/separate')
 def separate(n:str,i:int,device:str,method:str="roformer",overlap:int=4):
     with lock:
+        check(components.ready()['stems'],'Install stems in Settings first.')
         idle()
         music(n,i)
         check(device in ('cuda','cpu'),'Choose CPU or CUDA')
@@ -546,6 +559,7 @@ def analysis_dir(n):
 @app.post('/analyze')
 def analyze(n:str):
     with lock:
+        check(components.ready()['analysis'],'Install analysis in Settings first.')
         idle()
         w=analysis_dir(n)
         rows=[s for s in tracks(n) if s['role']!='exclude' and s['lyrics'].strip() not in ('','[Instrumental]')]
