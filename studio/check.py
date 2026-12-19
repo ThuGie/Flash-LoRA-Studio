@@ -3,7 +3,11 @@ import tempfile,io,wave,os
 from pathlib import Path
 from fastapi import UploadFile,HTTPException
 import server as s
-with tempfile.TemporaryDirectory(dir=s.R/'logs') as tmp:
+from unittest.mock import patch
+from types import SimpleNamespace
+# No real model weights are written in this fixture.
+with tempfile.TemporaryDirectory(dir=s.R/'logs') as tmp, patch.object(s.shutil,'disk_usage',return_value=SimpleNamespace(free=100*2**30)):
+
     s.D=Path(tmp)/'lib';s.J=Path(tmp)/'runs';s.J.mkdir();s.D.mkdir()
     s.create('Demo')
     b=io.BytesIO()
@@ -64,6 +68,7 @@ with tempfile.TemporaryDirectory(dir=s.R/'logs') as tmp:
     d.name='Sweep'
     d.tokenizer='all'
     d.hq=True
+    assert s.preview_train(d)['stats']['train']>0
     assert len(s.train(d)['queued'])==3
     for key,suffix in s.SUFFIX.items():
         config=s.read(s.J/('Sweep-'+suffix)/'configs/training.json')
@@ -78,7 +83,6 @@ with tempfile.TemporaryDirectory(dir=s.R/'logs') as tmp:
     assert s.read(s.J/'Pilot-DiT/configs/training.json')['rank']==16
     assert s.read(s.J/'Pilot/configs/training.json')['rank']==64
     assert s.read(s.J/'Pilot/configs/training.json')['score_share']==d.score_share
-    from unittest.mock import patch
     d.name='EncoderCheck'
     d.target='dit'
     d.dit_encoder='ms2'
@@ -86,6 +90,9 @@ with tempfile.TemporaryDirectory(dir=s.R/'logs') as tmp:
     song=s.Render(caption='Folk',lyrics='Example',duration=30,scale=1,seed=1,sampler='midpoint',
                   steps=24,cfg_scale=2,temperature=1,top_k=50,top_p=.9,penalty=1,window=50,abc=False)
     assert song.lm_base=='flash'
+    for overrides in [dict(score_semitones=1),dict(score='K:C',lm_base='king-balance')]:
+        try:s.render(song.model_copy(update=overrides));raise AssertionError('Invalid cover accepted')
+        except HTTPException as e:assert 'score' in e.detail or 'Covers' in e.detail
     for key in s.components.king.PINS:
         song.lm_base=key
         for installed,reason in [(False,'Settings'),(True,'ABC')]:
@@ -110,7 +117,14 @@ with tempfile.TemporaryDirectory(dir=s.R/'logs') as tmp:
         except HTTPException as e:assert 'Euler' in e.detail
     d.dit_encoder='acespec'
     clip=Path(tmp)/'music.wav'
-    clip.touch()
+    sf.write(clip,signal[:8000],8000)
+    import asyncio
+    with patch.object(s,'files',return_value={'clip':clip}):
+        for fmt in ('mp3','flac'):
+            result=s.convert_song('clip',fmt)
+            assert sf.info(result.path).frames>0
+            asyncio.run(result.background())
+            assert not result.path.exists()
     with patch.object(s,'files',return_value={'clip':clip}),patch.object(s.components,'ready',return_value=dict(flags,hissyfilter=True)):
         assert not song.save_mp3 and not song.song_title
         s.save(clip.with_name('settings.json'),dict(options=dict(seed=42)))

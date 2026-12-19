@@ -14,6 +14,13 @@ const btn=(a,t,i='',cl='')=>`<button type="button" class="${cl}" data-action="${
 const title=(t,p='',a='')=>`<div class="title"><div><h1>${esc(t)}</h1><p>${esc(p)}</p></div><div class="row">${a}</div></div>`
 const line=(a,b)=>`<div class="line between"><span class="muted">${a}</span><span>${esc(b)}</span></div>`
 const fieldHelp={
+ score:'Paste ABC with a K: header and complete bars. A supplied score takes priority over automatic score writing.',
+ score_semitones:'Move the whole score and chords up or down. Clear the arrangement key to follow the shifted score.',
+ score_octaves:'Shift the vocal line in compatible multi-voice scores. This does not select a singer.',
+ plan_temp:'Higher values make the planning stage more varied.',
+ abc_temp:'Controls variation when Flash writes a new score.',
+ batch_mode:'Compare renders the same seed and prompt with each selected adapter alone, together and disabled. Keeps the base language model.',
+ take_count:'Consecutive seeds starting with your chosen seed. Only used for multiple takes.',
  omit_oversize:'If a lyric sheet exceeds the selected model’s text limit and has no usable timing, train that recording with a vocal placeholder. Other songs keep their lyrics. This never edits your dataset.',
  textFit:'Counts include Flash headings and metadata. LM totals here exclude the run trigger. The training preview checks the exact target and trigger.',
  interval:'How often Studio checks local job status. During generation, progress refreshes every three seconds.',
@@ -195,7 +202,7 @@ const controlTips={
  backPlan:'Return to editing without starting any jobs.',sendPlan:'Create snapshots of the dataset and queue these runs.',
  analyzeNow:'Analyze local vocal segments and align the supplied lyrics for review.',
  exportLines:'Create a dataset with approved lyric and voice corrections.',saveLines:'Save timing and label edits for this track.',
- shareText:'Include the title, description and lyrics in the JSON file. Leave off to share only settings.',
+ shareText:'Include the title, description, score and lyrics in the JSON file. Leave off to share only settings.',
  trainText:'Include sample lyrics, sample description and the trigger phrase. Your dataset is never included.',
  exportSong:'Download settings as JSON. Model names are included, but audio and model weights stay local.',
  importSong:'Restore a generation JSON file. Missing models are flagged before you apply the preset.',
@@ -497,6 +504,7 @@ function syncRenderer(){
  steps.disabled=sampler.disabled=fast
  modelSummary();updateComposition()
 }
+function syncTakes(){ $('#takeCount').hidden=$('#render').elements.batch_mode.value!=='seeds' }
 function syncKing(){
  syncRenderer()
  const f=$('#render')
@@ -504,6 +512,9 @@ function syncKing(){
  const king=f.elements.lm_base.value!=='flash'
  if(king)f.elements.abc.checked=false
  f.elements.abc.disabled=king
+ $('#coverBody').hidden=king
+ $('#coverHint').textContent=king?'Switch to Flash to use covers. Your score is retained while editing.':'Supply style and lyrics. Clear BPM, key and beats to inherit them from the score. Set duration to match your reference.'
+ if(f.elements.score.value&&!king)$('#covers').open=true
  $('#lmNote').textContent=king?'King generates music directly. ABC is off.':state.components?.['king-balance']||state.components?.['king-diverse']?'Flash supports optional ABC score generation.':'Install optional King models in Settings.'
 }
 // Editable starting points, not constraints on the genre.
@@ -581,6 +592,168 @@ document.addEventListener('change',e=>{
 })
 
 
+function coverPanel(v){
+ return `<details class="advanced" id="covers" ${v.score?'open':''}><summary>Cover &amp; score editor</summary>
+ <p id="coverHint">Flash follows the melody and chords. Supply your own style and lyrics. Clear BPM, key and beats to inherit them from the score.</p>
+ <div id="coverBody" class="stack">
+ <label>Reference<select id="reference"><option value="">Paste or import ABC below</option></select></label>
+ <div class="row"><button type="button" id="loadScore">Load score</button><button type="button" id="refreshScores">Refresh</button>
+ ${state.components?.scores?'<input type="file" id="refFile" accept=".wav,.mp3,.ogg,.flac" hidden><button type="button" id="uploadRef">Import audio</button><button type="button" id="extractScore">Extract from audio</button>':btn('settings','Get SheetSage2')}</div>
+ <p id="scoreStatus" role="status">Import reference audio in Datasets. Only use music you have permission to adapt. SheetSage2 is non-commercial.</p>
+ ${area('ABC score','score',v.score||'',6)}
+ <div class="row"><input hidden type="file" id="abcFile" accept=".abc,.txt"><button type="button" id="openABC">Import ABC</button><button type="button" id="saveABC">Save ABC</button><button type="button" id="clearABC">Clear</button></div>
+ <div class="fields">${num('Transpose (semitones)','score_semitones',0,-12,12)}${num('Vocal octaves','score_octaves',0,-2,2)}</div>
+ </div></details>`
+}
+function initCovers(){
+ const box=$('#covers'),ref=$('#reference'),f=$('#render').elements,note=$('#scoreStatus')
+ async function refreshScores(){
+  const scores=await api('scores')
+  const sources=[...scores.map(s=>({label:s.source+' · '+s.title,id:s.id})),
+   ...files.filter(x=>x.id.endsWith('.wav')).map(x=>({label:'Library · '+(songTitle(x)||x.id),id:x.id,audio:true})),
+   ...state.datasets.map(n=>({label:'Dataset · '+n,n}))]
+  ref.length=1
+  for(const s of sources){
+   const o=new Option(s.label,String(ref.length))
+   o.source=s;ref.add(o)
+  }
+ }
+ box.ontoggle=()=>{if(box.open&&ref.length===1)return refreshScores()}
+ $('#refreshScores').onclick=refreshScores
+ if($('#uploadRef')){
+  $('#uploadRef').onclick=()=>$('#refFile').click()
+  $('#refFile').onchange=async e=>{
+   const file=e.target.files[0];e.target.value=''
+   if(!file)return
+   const n='Cover references'
+   if(!confirm('Save this audio in the Cover references dataset? Only import music you have permission to adapt.'))return
+   if(!state.datasets.includes(n)){
+    await api('create?n='+url(n),{})
+    if(!state.datasets.includes(n))state.datasets.push(n)
+   }
+   const form=new FormData()
+   form.append('files',file)
+   const result=await api('import?n='+url(n),form)
+   if(!result.added)throw Error(result.skipped.join(' · ')||'Unsupported audio.')
+   await refreshScores()
+   ref.selectedIndex=[...ref.options].findIndex(x=>x.source?.n===n)
+   await ref.onchange()
+   ref.selectedIndex=ref.length-1
+   note.textContent='Audio saved in Cover references. Select Extract from audio to transcribe it.'
+  }
+ }
+ ref.onchange=async()=>{
+  const selected=ref.selectedOptions[0],s=selected.source
+  if(!s?.n||s.audio)return
+  const tracks=await api('tracks?n='+url(s.n))
+  if(ref.selectedOptions[0]!==selected)return
+  selected.disabled=true
+  ref.selectedIndex=0
+  tracks.forEach((t,i)=>{
+   const o=new Option(s.n+' · '+t.name,String(ref.length))
+   o.source={audio:true,n:s.n,i};ref.add(o)
+  })
+  if(tracks.length)ref.selectedIndex=ref.length-tracks.length
+  note.textContent=tracks.length?'Select a track and extract its score.':'This dataset is empty.'
+ }
+ function replaceScore(value){
+  if(value.length>64000)throw Error('Use a score under 64,000 characters.')
+  if(f.score.value&&!confirm('Replace the current score and reset pitch shifts?'))return
+  f.score.value=value
+  f.score_octaves.value=f.score_semitones.value=0
+  dirty=true
+  if(value){
+   f.abc.checked=false
+   note.textContent='Loaded · '+value.length+' characters. Check duration and arrangement before generating.'
+  }else note.textContent='Score cleared.'
+ }
+ $('#loadScore').onclick=async()=>{
+  const s=ref.selectedOptions[0].source
+  if(!s?.id)throw Error('Select a saved score or Library song. For dataset audio use Extract.')
+  const value=await api('score?id='+url(s.id))
+  replaceScore(value)
+  if(s.duration&&f.score.value===value&&confirm('Use the reference duration of '+s.duration+' seconds?')){
+   $('#autoFit').checked=false;f.duration.value=Math.min(600,Math.max(10,s.duration));updateComposition()
+  }
+ }
+ if($('#extractScore'))$('#extractScore').onclick=async()=>{
+  const s=ref.selectedOptions[0].source
+  if(!s?.audio)throw Error('Choose a dataset track or Library song.')
+  const r=await api('score-extract?'+(s.id?'id='+url(s.id):'n='+url(s.n)+'&i='+s.i),{})
+  note.textContent='Extracting on CPU. You can stay here or find the result under Cover later.'
+  box.finishExtraction=async()=>{
+   delete box.finishExtraction
+   await refreshScores()
+   if(!box.isConnected)return
+   const index=[...ref.options].findIndex(x=>x.source?.id===r.id)
+   if(index<0){note.textContent='No usable score was saved. Check Monitor for transcription details.';return}
+   ref.selectedIndex=index
+   note.textContent='Ready · '+r.duration+'s reference. Select Load score to use it.'
+   ref.options[index].source.duration=r.duration
+  }
+  if(r.cached)await box.finishExtraction()
+ }
+ $('#openABC').onclick=()=>$('#abcFile').click()
+ $('#abcFile').onchange=async e=>{
+  const file=e.target.files[0];e.target.value=''
+  if(!file)return
+  if(file.size>256000)throw Error('ABC file too large.')
+  replaceScore(await file.text())
+ }
+ $('#clearABC').onclick=()=>replaceScore('')
+ $('#saveABC').onclick=()=>{
+  if(!f.score.value.trim())throw Error('Enter a score first.')
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([f.score.value],{type:'text/plain'}))
+  a.download=(f.song_title.value||'score')+'.abc';a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),1500)
+ }
+}
+function takes(d){
+ const {batch_mode:mode,take_count:count,...song}=d
+ const lm=!!(song.adapter&&song.scale),dit=!!song.dit
+ const title=(song.song_title||'Untitled song').slice(0,94)
+ if(mode==='compare'){
+  if(!lm&&!dit)throw Error('Select an LM adapter or DiT renderer to compare.')
+  return [[false,false],[true,false],[false,true],[true,true]]
+   .filter(([a,b])=>(!a||lm)&&(!b||dit))
+   .map(([a,b])=>({...song,adapter:a?song.adapter:'',dit:b?song.dit:'',
+    song_title:title+' · '+(a&&b?'Both':a?'LM only':b?'DiT only':'Base')}))
+ }
+ if(mode==='seeds')return Array.from({length:count},(_,i)=>({...song,seed:(song.seed+i)%2147483648,song_title:title+' · Take '+(i+1)}))
+ return [song]
+}
+function audition(wav){
+ if(wav.length<2)return ''
+ const choices=i=>wav.map((f,j)=>`<option value="${url(f.id)}" ${i===j?'selected':''}>${esc(songTitle(f)||f.id)} · ${new Date(f.date*1000).toLocaleString()}</option>`).join('')
+ return `<details class="panel"><summary>Compare two songs · A/B</summary><div class="stack">
+ <div class="fields"><label>A<select id="trackA">${choices(0)}</select></label><label>B<select id="trackB">${choices(1)}</select></label></div>
+ <div class="row"><button type="button" id="playA">Play A</button><button type="button" id="playB">Play B</button><span id="abLabel"></span></div>
+ <audio id="abPlayer" controls preload="none"></audio></div></details>`
+}
+function setupAudition(){
+ $('#findSong').oninput=e=>{
+  const q=e.target.value.trim().toLowerCase()
+  let count=0
+  for(const card of document.querySelectorAll('[data-song]')){
+   const f=files[+card.dataset.song],s=f.settings||{}
+   const hit=[songTitle(f),s.options?.caption,s.options?.lyrics,s.adapter?.name,s.dit,s.lm_base].join(' ').toLowerCase().includes(q)
+   card.hidden=!hit
+   if(hit)count++
+  }
+  $('#sampleTotal').textContent='Samples · '+count
+ }
+ const player=$('#abPlayer')
+ if(!player)return
+ for(const side of ['A','B'])$('#play'+side).onclick=()=>{
+  const t=player.currentTime,choice=$('#track'+side)
+  player.src='/file?id='+choice.value
+  player.onloadedmetadata=()=>{player.currentTime=t<player.duration?t:0}
+  $('#abLabel').textContent=side+' · '+choice.selectedOptions[0].text
+  return player.play()
+ }
+}
+
 function generate(){
  const v=draft?.options||{},m=v.sampling?.music||{},ad=files.filter(f=>f.id.endsWith('safetensors'))
  const selected=chosen||'',active=ad.find(x=>x.id===selected),instrumental=v.lyrics==='[Instrumental]'
@@ -590,7 +763,7 @@ function generate(){
  for(const name of state.dit_models||[])renderers.push([name,name])
  const bases=[['flash','ACE Music V1 Flash'],...Object.entries(kingNames).filter(([id])=>state.components?.[id]||draft?.lm_base===id)]
  const adapterList=[['','No LM LoRA'],...ad.map(f=>[f.id,f.id.split('/').pop().replace(/\.safetensors$/,'')+' · '+(f.id.includes('/checkpoints/')?f.id.split('/').slice(1,-1).join(' / '):f.tokenizer)])]
- return title('Generate','',`<label class="row"><input type="checkbox" id="shareText">Include song text</label><button id="exportSong" class="compact">${icon('download')}Export settings</button><button id="importSong" class="compact">${icon('upload')}Import settings</button><input type="file" id="loadSong" accept=".json" hidden>`)+`
+ return title('Generate','',`<label class="row"><input type="checkbox" id="shareText">Include text &amp; score</label><button id="exportSong" class="compact">${icon('download')}Export settings</button><button id="importSong" class="compact">${icon('upload')}Import settings</button><input type="file" id="loadSong" accept=".json" hidden>`)+`
  <div id="renderProgress" hidden></div>
  <form id="render" class="composer">
  <div class="songSheet">
@@ -604,6 +777,7 @@ function generate(){
  <div class="between counter"><span id="lyricsState"></span><span id="promptCount"></span></div>
  </section>
  <section class="composePart"><h2>${icon('metronome')}Arrangement</h2>
+ ${coverPanel(v)}
  <div id="fitTools">
  <div class="between"><label class="row"><input type="checkbox" id="autoFit">${helpLabel('Auto duration','autoFit')}</label>
  <select aria-label="Vocal pace" id="pace"><option value="75">Slow · 75 words/min</option><option value="110" selected>Moderate · 110 words/min</option><option value="160">Fast · 160 words/min</option></select></div>
@@ -618,8 +792,11 @@ function generate(){
  ${drop('DiT model / merged LoRA','dit',renderers,renderer)}
  <p id="ditNote"></p></section>
  <section class="composePart"><div class="between"><h2>${icon('sliders-horizontal')}Sampling</h2><button class="compact" type="button" id="randomSeed">${icon('shuffle')}New seed</button></div>
+ ${drop('Render mode','batch_mode',[['single','Single song'],['seeds','Multiple takes · consecutive seeds'],['compare','Compare adapters · same seed']],'single')}
+ <div id="takeCount" hidden>${num('Takes','take_count',3,2,12)}</div>
  <div class="sampleGrid">${num('Seed','seed',v.seed??42,0,2147483647)}${select('Sampler','sampler',['midpoint','euler','ab3'],v.sampler)}${num('Steps','steps',v.steps??16,1,100)}</div>
  <details class="advanced"><summary>Advanced sampling</summary><div class="fields">
+ ${num('Plan temperature','plan_temp',v.sampling?.plan?.temperature??1,.05,2,.01)}${num('Score temperature','abc_temp',v.sampling?.abc?.temperature??.7,.05,2,.01)}
  ${num('CFG','cfg_scale',v.cfg_scale??1,1,20,.1)}${num('Temperature','temperature',m.temperature??1,.05,2,.01)}${num('Top K','top_k',m.top_k??100,1,1000)}${num('Top P','top_p',m.top_p??.95,.01,1,.01)}${num('Repetition penalty','penalty',m.penalty??1.2,1,2,.01)}${num('Penalty window','window',m.window??50,0,100)}
  </div>${check('Generate ABC score first','abc',v.abc)}<p id="lmNote"></p></details></section>
  <section class="composePart"><h2>${icon('headphones')}Output</h2>
@@ -728,7 +905,15 @@ function fitSong(){
 function fOutput(){return $('#render').elements.save_mp3.checked?'WAV + MP3':'WAV'}
 async function queueComposition(d){
  const {parts,pace,split}=lyricPlan()
- if(!split)return api('render',d)
+ if(d.lm_base!=='flash'&&d.score.trim())throw Error('Switch to Flash to use this score, or clear the score before using King.')
+ if(d.lm_base!=='flash'){d.score='';d.score_semitones=d.score_octaves=0}
+ if(!split){
+  const jobs=takes(d)
+  if(jobs.length===1)return api('render',jobs[0])
+  if(!confirm('Queue '+jobs.length+' renders?\n'+jobs.map(x=>x.song_title+' · seed '+x.seed).join('\n')))return null
+  return api('render-parts',jobs)
+ }
+ if(d.batch_mode!=='single'||d.score.trim())throw Error('Use Single song without a reference score when splitting lyrics.')
  if(!confirm('Queue '+parts.length+' separate songs? Each starts a new performance. They may sound different.'))return null
  const entries=parts.map((lyrics,i)=>({...d,lyrics,duration:songSeconds(lyrics,pace),song_title:(d.song_title||'Untitled song').slice(0,100)+' - Part '+(i+1)}))
  return api('render-parts',entries)
@@ -743,7 +928,7 @@ function exportSettings(kind,settings){
 function writeGeneration(){
  const d={}
  for(const el of $('#render').elements){
-  if(!el.name||(!$('#shareText').checked&&['song_title','caption','lyrics'].includes(el.name)))continue
+  if(!el.name||(!$('#shareText').checked&&['song_title','caption','lyrics','score','score_octaves','score_semitones'].includes(el.name)))continue
   d[el.name]=el.type==='checkbox'?el.checked:el.value
  }
  d.genre=$('#genre').value
@@ -797,7 +982,7 @@ async function readGeneration(file){
  $('#pace').value=['75','110','160'].includes(d.pace)?d.pace:'110'
  f.elements.steps.disabled=f.elements.sampler.disabled=false
  f.elements.adapter.dispatchEvent(new Event('change',{bubbles:true}))
- syncLyrics();syncKing();updateComposition();dirty=true
+ syncLyrics();syncKing();syncTakes();updateComposition();dirty=true
  toast('Settings imported. Review your song before generating.')
 }
 document.addEventListener('change',async e=>{
@@ -822,12 +1007,12 @@ function compareAudio(f){
  const buttons=levels.length?`<div class="row versions">${[0,...levels].map(v=>`<button type="button" class="compact" aria-pressed="${v===0}" data-action="listenVersion:${index}-${v}">${v==='luni'?'Luni':v?v.toFixed(1)+'×':'Original'}</button>`).join('')}</div>`:''
  const available=filterOptions().filter(x=>!levels.includes(x))
  return `<div class="stack audition">${buttons}<audio controls preload="none" src="/file?id=${url(f.id)}"></audio>
- <div class="between"><a download="${esc(wavName(f))}" href="/file?id=${url(f.id)}">Save WAV</a><a class="saveMP3" href="/mp3?id=${url(f.id)}" ${f.mp3?.includes(0)?'':'hidden'} download>Save MP3</a>${f.settings?btn('reuse:'+index,'Use settings','copy','compact'):''}</div>
+ <div class="between"><a download="${esc(wavName(f))}" href="/file?id=${url(f.id)}">Save WAV</a><a class="saveMP3" href="/convert?fmt=mp3&id=${url(f.id)}" download>Save MP3</a><a class="saveFlac" href="/convert?fmt=flac&id=${url(f.id)}" download>Save FLAC</a>${f.retake?btn('retake:'+index,'Retake from playhead','','compact'):''}${f.settings?btn('reuse:'+index,'Use settings','copy','compact'):''}</div>
  ${filterOptions().length?(available.length?`<div class="row"><label>Audio filter<select aria-label="Filter strength">${available.map(v=>`<option value="${v}" ${v===1?'selected':''}>${filterName(v)}</option>`).join('')}</select></label>${btn('filterWav:'+index,'Create version','audio-lines','compact')}</div>`:''):btn('settings','Get audio filters','download','compact')}</div>`
 }
 function library(){
  let wav=files.filter(f=>f.id.endsWith('.wav')),ad=files.filter(f=>f.id.endsWith('.safetensors'))
- return title('Library','Local samples and adapters',btn('refresh','Refresh','refresh-cw'))+`<div class="grid"><div class="stack"><h2>Samples · ${wav.length}</h2>${wav.map(f=>`<div class="panel stack"><div class="between"><h3 class="file">${esc(songTitle(f)||'Untitled song')}</h3>${f.settings?btn('renameSong:'+files.indexOf(f),'Rename','pencil','compact'):''}<time>${new Date(f.date*1000).toLocaleString()}</time></div><p class="file">${esc(kingNames[f.settings?.lm_base]||'Flash')} · ${f.settings?.adapter?esc(f.settings.adapter.name)+' × '+esc(f.settings.adapter.scale):'No LM LoRA'} · ${esc(f.settings?.dit==='@lvw'?'LvW Music f4':f.settings?.dit||'Original DiT')}</p><p>${esc(f.settings?.options?.caption||'')}</p>${compareAudio(f)}<details><summary>Generation settings</summary><pre>${esc(JSON.stringify(f.settings,null,2))}</pre></details></div>`).join('')}</div>
+ return title('Library','Local samples and adapters',btn('refresh','Refresh','refresh-cw'))+audition(wav)+`<div class="grid"><div class="stack"><h2 id="sampleTotal">Samples · ${wav.length}</h2><label>Search songs<input id="findSong" type="search" placeholder="Title, style, lyrics or adapter"></label>${wav.map(f=>`<div class="panel stack" data-song="${files.indexOf(f)}"><div class="between"><h3 class="file">${esc(songTitle(f)||'Untitled song')}</h3>${f.settings?btn('renameSong:'+files.indexOf(f),'Rename','pencil','compact'):''}<time>${new Date(f.date*1000).toLocaleString()}</time></div><p class="file">${esc(kingNames[f.settings?.lm_base]||'Flash')} · ${f.settings?.adapter?esc(f.settings.adapter.name)+' × '+esc(f.settings.adapter.scale):'No LM LoRA'} · ${esc(f.settings?.dit==='@lvw'?'LvW Music f4':f.settings?.dit||'Original DiT')}</p><p>${esc(f.settings?.options?.caption||'')}</p>${compareAudio(f)}<details><summary>Generation settings</summary><pre>${esc(JSON.stringify(f.settings,null,2))}</pre></details></div>`).join('')}</div>
  <section class="panel"><h2>DiT adapters · ${ditFiles.length}</h2>${ditFiles.map((a,i)=>`<div class="line"><strong class="file">${esc(a.name)}</strong><p>${esc(a.tokenizer)} · ${a.merged?'Merged at '+a.scale:'Weights only'}</p><div class="between"><a href="/dit-file?id=${url(a.id)}">Download</a>${a.merged?btn('ditUse:'+i,'Use renderer','play','compact'):''}</div></div>`).join('')}<h2>LM adapters · ${ad.length}</h2>${ad.map(f=>`<div class="line"><div class="file">${esc(f.id)}<p>${esc(f.tokenizer)} · ${(f.size/1048576).toFixed(1)} MiB · ${new Date(f.date*1000).toLocaleDateString()}</p></div><div class="between pad"><a href="/file?id=${url(f.id)}">Download</a>${btn('use:'+files.indexOf(f),'Generate','play','compact')}</div></div>`).join('')}</section></div>`
 }
 
@@ -869,7 +1054,7 @@ async function show(next){
  else if(page==='Analyzer'&&state.components?.analysis===false)view.innerHTML=title(extras.analysis[0],extras.analysis[1],btn('settings','Install in Settings','download','primary'))
  else if(page==='Analyzer')await analysis()
  else if(page==='Training')await training()
- else if(page==='Generate'||page==='Library'){;[files,ditFiles]=await Promise.all([api('files'),api('adapters')]);view.innerHTML=page==='Generate'?generate():library();syncLyrics();syncKing()}
+ else if(page==='Generate'||page==='Library'){;[files,ditFiles]=await Promise.all([api('files'),api('adapters')]);view.innerHTML=page==='Generate'?generate():library();syncLyrics();syncKing();if(page==='Generate')initCovers();else setupAudition()}
  else view.innerHTML=title('Settings','Installed components and local preferences')+`<div class="grid"><div class="stack"><section class="panel stack"><h2>Optional downloads</h2><p>Install once on this computer. Existing files are reused.</p><div id="tools"></div><p><a href="https://acemusic.ai" target="_blank" rel="noopener">ACE Music</a> v1 Flash · <a href="https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter/blob/main/LICENSE-ACE-Music-v1-Flash" target="_blank" rel="noopener">Community license</a> · Copyright © 2026 TimeDomain, Inc. All Rights Reserved.</p></section><section class="panel stack"><h2>Automatic captions</h2><p>Optional ACE-Step Captioner for Windows. The separate download needs about 7.5 GB on disk. It listens locally to tracks of at least 20 seconds. Existing captions and custom lyrics are preserved.</p><div id="download"></div>${state.captioner?btn('page:Datasets','Open datasets','library'):btn('install','Download captioner','download','primary')}<div id="busy"></div></section><section class="panel"><h2>Local workspace</h2>${line('Engine','ACE Music V1 Flash')+line('Tokenizers',Object.keys(state.presets).length+' supported')+line('Network','Loopback only')+line('Free disk',state.free+' GiB')}<p>Community tokenizer for research, learning and personal projects only.</p></section></div><section class="panel stack"><h2>Monitoring</h2>${select('Refresh interval in seconds','interval',['5','10','30','60'],localStorage.interval||'10')}<p>Refreshes measurements locally. Closing this page leaves the worker running.</p></section></div>`
  chromeUI();icons();window.scrollTo(0,0)
 }
@@ -958,6 +1143,7 @@ async function refresh(){
    run=next
  }
  state=s
+ if(s.job.action!=='Scoring'&&$('#covers')?.finishExtraction)await $('#covers').finishExtraction()
  if(!s.jobs.includes(run))run=s.selected
  if(!s.datasets.includes(dataset))dataset=s.datasets[0]
  if(!s.datasets.includes(reviewSet))reviewSet=dataset
@@ -986,6 +1172,18 @@ document.onclick=async e=>{
  }
  const b=e.target.closest('[data-action]');if(!b)return
  const [a,v]=b.dataset.action.split(':')
+ if(a==='retake'){
+  const file=files[v],player=b.closest('.audition').querySelector('audio')
+  const seconds=Math.floor(player.currentTime*10)/10
+  const next=((file.settings?.options?.seed||0)+1)%2147483648
+  const answer=prompt('Keep the original up to '+seconds+'s and regenerate the rest as a new song. Enter a new seed.',next)
+  if(answer===null)return
+  if(!/^\d+$/.test(answer)||Number(answer)>2147483647)throw Error('Use an integer seed from 0 to 2147483647.')
+  b.disabled=true
+  try{await api('retake',{id:file.id,seconds,seed:Number(answer)});toast('Retake queued. Follow it in Monitor.')}
+  finally{b.disabled=false}
+  return
+ }
  if(a==='renameSong'){
   const f=files[v],name=prompt('Song title',songTitle(f))
   if(name===null)return
@@ -1004,8 +1202,8 @@ document.onclick=async e=>{
   const path=level!=='0'?'/filtered?id='+url(files[i].id)+'&strength='+level:'/file?id='+url(files[i].id)
   for(const x of box.querySelectorAll('.versions button'))x.setAttribute('aria-pressed',String(x===b))
   const mp3=box.querySelector('.saveMP3')
-  mp3.hidden=!files[i].mp3?.includes(level==='luni'?'luni':+level)
-  mp3.href='/mp3?id='+url(files[i].id)+'&strength='+level
+  mp3.href='/convert?fmt=mp3&id='+url(files[i].id)+'&strength='+level
+  box.querySelector('.saveFlac').href='/convert?fmt=flac&id='+url(files[i].id)+'&strength='+level
   link.href=path;link.download=wavName(files[i],level)
   player.preload='metadata';player.src=path;player.load();player.currentTime=pos
   if(resume)await player.play()
@@ -1066,6 +1264,7 @@ document.onchange=async e=>{
  if(t.name==='dit')syncRenderer()
  if(['adapter','scale'].includes(t.name))modelSummary()
  if(t.name==='lm_base')syncKing()
+ if(t.name==='batch_mode')syncTakes()
  if(t.name==='instrumental')syncLyrics()
  if(t.name==='sample_instrumental')$('[name=sample_lyrics]').disabled=t.checked
  if(t.id==='upload'&&t.files.length){

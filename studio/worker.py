@@ -17,6 +17,7 @@ def apply_filter(src,level):
         execute('.venv','studio/flash_tools.py',str(src),str(target),str(level))
     return target
 if action=='Installing':execute('.venv','studio/components.py',n)
+elif action=='Scoring':execute('.venv','scripts/v4_scores.py',str(w))
 elif action=='Benchmark':execute('.venv','scripts/benchmark.py',str(w))
 elif action=='Analyzing':
     execute('.venv','studio/analyze.py',str(w))

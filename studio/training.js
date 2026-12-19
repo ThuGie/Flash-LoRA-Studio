@@ -141,7 +141,7 @@ function bindTraining(options){
   let result
   try{result=await api('train/preview',plan)}
   catch(e){warning.textContent=e.message;warning.hidden=false;warning.scrollIntoView({block:'nearest'});return}
-  $('#previewRuns').innerHTML=`<p>${esc(plan.dataset)} · ${result.free_required} GiB disk allowance</p>`+result.runs.map(r=>line(esc(r.name),r.target+(r.target==='DiT'?(plan.dit_encoder==='luni'?' · Luni':plan.dit_encoder==='ms2'?' · MS2':' · AceSpec V2'):'')+' · '+r.tracks+' tracks · Rank '+r.rank)).join('')+`<p>${plan.sample_every||plan.sample_end||plan.sample_base?'Audio sampling enabled.':'No audio will be generated.'} Jobs will use a snapshot of the current dataset.</p>`
+  $('#previewRuns').innerHTML=`<p>${esc(plan.dataset)} · ${result.free_required} GiB disk allowance</p><p>${result.stats.train} training tracks or clips · ${result.stats.minutes} min · ${result.stats.captions} distinct captions · ${result.stats.held} held out</p>`+result.runs.map(r=>line(esc(r.name),r.target+(r.target==='DiT'?(plan.dit_encoder==='luni'?' · Luni':plan.dit_encoder==='ms2'?' · MS2':' · AceSpec V2'):'')+' · '+r.tracks+' tracks · Rank '+r.rank+' · α '+r.alpha+' · '+r.epochs+' epochs · LR '+r.lr)).join('')+`<p>${plan.sample_every||plan.sample_end||plan.sample_base?'Audio sampling enabled.':'No audio will be generated.'} Jobs will use a snapshot of the current dataset.</p>`
   if(result.notes?.length)$('#previewRuns').insertAdjacentHTML('beforeend',`<h3>Training text</h3><ul>${result.notes.map(s=>`<li>${esc(s)}</li>`).join('')}</ul>`)
   modal.showModal()
  }

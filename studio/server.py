@@ -10,6 +10,8 @@ R=Path(__file__).resolve().parents[1]
 os.chdir(R)
 sys.path.insert(0,str(R/'trainer-v4'))
 from backend import captioner,paths
+import tempfile
+from starlette.background import BackgroundTask
 import components,render_progress
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 lock=threading.RLock()
@@ -341,7 +343,10 @@ def training_plan(d):
 @app.post('/train/preview')
 def preview_train(d:Train):
     plans,space=training_plan(d)
-    return dict(free_required=space,notes=plans[0][0]['text_notes'],runs=[dict(name=c['name'],target='DiT' if c['dit_only'] else 'LM',rank=c['rank'],tokenizer=c['tokenizer'],tracks=len(r)) for c,r in plans])
+    training=[r for r in plans[0][1] if r['role']=='train']
+    stats=dict(minutes=round(sum(r['duration'] for r in training)/60,1),train=len(training),
+               captions=len({r['caption'].strip() for r in training}),held=len(plans[0][1])-len(training))
+    return dict(stats=stats,free_required=space,notes=plans[0][0]['text_notes'],runs=[dict(name=c['name'],target='DiT' if c['dit_only'] else 'LM',rank=c['rank'],tokenizer=c['tokenizer'],epochs=c['epochs'],lr=c['lr'],alpha=c.get('alpha') or c['rank'],tracks=len(r)) for c,r in plans])
 
 @app.post('/train')
 def train(d:Train):
@@ -471,7 +476,7 @@ def status(n:str=''):
     return dict(render_progress=progress,components=components.ready(),selected=n,dit_models=[p.parent.parent.name for p in J.glob('*/merged/ready.json')],queue=queue_state(),presets=PRESETS,stem_progress=stem_progress,job=running,last=current,exit=proc.poll() if proc else None,paused=(w/'pause').exists() or (w/'dit/pause').exists(),gpu=gpu,ram=psutil.virtual_memory().percent,free=round(shutil.disk_usage(R).free/2**30,1),jobs=jobs(),config=cfg,datasets=[p.parent.name for p in D.glob('*/tracks.json')],tracks=len(read(tracksfile)) if n else 0,events=rows[-5000:],captioner=captioner.installed(),download=round(100*captioner.fetched_bytes()/captioner.total_bytes()),log=tail(R/'logs'/('analyzer.txt' if running.get('action')=='Analyzing' and proc is None else 'run.txt' if running.get('action')=='External run' or (not current and w==R) else 'studio.txt')))
 @app.get('/files')
 def inventory():
-    return [dict(tokenizer=PRESETS.get(read(J/k.split('/')[1]/'configs/training.json').get('tokenizer','flash-audiotok-lm'),'Other') if k.startswith('projects/') else 'HoppouAI LM',trigger=read(J/k.split('/')[1]/'configs/training.json').get('trigger','') if k.startswith('projects/') else '',mp3=mp3_levels(p) if p.name=='music.wav' else [],filtered=filtered(p) if p.name=='music.wav' else [],id=k,size=p.stat().st_size,date=p.stat().st_mtime,settings=read(p.parent/'settings.json') if p.suffix=='.wav' and (p.parent/'settings.json').exists() else None) for k,p in files().items()]
+    return [dict(tokenizer=PRESETS.get(read(J/k.split('/')[1]/'configs/training.json').get('tokenizer','flash-audiotok-lm'),'Other') if k.startswith('projects/') else 'HoppouAI LM',trigger=read(J/k.split('/')[1]/'configs/training.json').get('trigger','') if k.startswith('projects/') else '',mp3=mp3_levels(p) if p.name=='music.wav' else [],filtered=filtered(p) if p.name=='music.wav' else [],id=k,retake=p.name=='music.wav' and all((p.parent/f).is_file() for f in ('state.npz','audio.f32','events.jsonl','settings.json')),size=p.stat().st_size,date=p.stat().st_mtime,settings=read(p.parent/'settings.json') if p.suffix=='.wav' and (p.parent/'settings.json').exists() else None) for k,p in files().items()]
 @app.get('/adapters')
 def adapters():
     out=[]
@@ -503,6 +508,25 @@ def mp3_file(id:str,strength:FilterLevel=0):
     track=version_file(p,strength,'mp3')
     return FileResponse(track,media_type='audio/mpeg',filename=audio_name(p,strength)+'.mp3')
 
+@app.get('/convert')
+def convert_song(id:str,fmt:Literal['mp3','flac'],strength:FilterLevel=0):
+    p=files().get(id)
+    check(p and p.name=='music.wav' and strength in [0,*filtered(p)],'Unknown audio version')
+    if fmt=='mp3' and strength in mp3_levels(p):return mp3_file(id,strength)
+    src=version_file(p,strength,'wav')
+    check(shutil.disk_usage(R).free>src.stat().st_size*2+2**28,'Free more disk space to convert audio')
+    options=dict(subtype='PCM_24') if fmt=='flac' else dict(compression_level=0,bitrate_mode='CONSTANT')
+    with tempfile.NamedTemporaryFile(dir=R/'logs',suffix='.'+fmt,delete=False) as handle:
+        dest=Path(handle.name)
+    try:
+        with sf.SoundFile(src) as wav, sf.SoundFile(dest,'w',wav.samplerate,wav.channels,**options) as output:
+            for block in wav.blocks(blocksize=65536,dtype='float32'):output.write(block)
+        return FileResponse(dest,media_type='audio/flac' if fmt=='flac' else 'audio/mpeg',
+                            filename=audio_name(p,strength)+'.'+fmt,background=BackgroundTask(dest.unlink,missing_ok=True))
+    except Exception:
+        dest.unlink(missing_ok=True)
+        raise
+
 @app.get('/filtered')
 def filtered_file(id:str,strength:FilterLevel):
     p=files().get(id)
@@ -519,7 +543,76 @@ def filter_song(id:str,strength:FilterLevel):
         check(not queue_state().get('running'),'Wait for queue to finish.')
         return start('Filtering',str(strength),str(p))
 
+# Covers use opaque IDs. Never accept a client filesystem path.
+COVERS=R/'logs/covers'
+def score_sources():
+    for root in (J,COVERS):
+        titles={}
+        for p in root.glob('*/scores/*.abc'):
+            if not p.resolve().is_relative_to(root) or p.stat().st_size>64000:continue
+            meta=p.with_suffix('.json')
+            title=read(meta).get('name') if meta.exists() else None
+            folder=p.parents[1]
+            if not title or title==p.stem:
+                if folder not in titles:
+                    songs=folder/'songs.json'
+                    titles[folder]={s.get('sha256'):s.get('name') for s in read(songs)} if songs.exists() else {}
+                title=titles[folder].get(p.stem)
+            yield hashlib.sha256(str(p).encode()).hexdigest(),(title or p.stem),p
+
+@app.get('/scores')
+def score_list():
+    return [dict(id=k,title=t,source='Cover' if COVERS in p.parents else p.parents[1].name)
+            for k,t,p in score_sources()]
+
+@app.get('/score')
+def load_score(id:str):
+    for k,t,p in score_sources():
+        if k==id:return p.read_text('utf-8-sig')
+    wav=files().get(id)
+    check(wav and wav.name=='music.wav','Refresh the score list')
+    saved=wav.parent/'settings.json'
+    if saved.exists():
+        score=read(saved).get('options',{}).get('score')
+        if score:return score
+    path=wav.parent/'events.jsonl'
+    if path.exists():
+        with path.open(encoding='utf8') as stream:
+            for line in stream:
+                ev=json.loads(line)
+                if ev.get('event')=='abc' and ev.get('text'):return ev['text']
+    check(False,'This song has no saved score. Extract one with SheetSage2.')
+
+@app.post('/score-extract')
+def extract_score(n:str='',i:int=-1,id:str=''):
+    with lock:
+        check(components.ready()['scores'],'Install SheetSage2 in Settings first.')
+        if id:
+            p=files().get(id)
+            check(p and p.name=='music.wav' and p.resolve().is_relative_to(R/'output'),'Unknown song')
+            meta=p.parent/'settings.json'
+            data=read(meta) if meta.exists() else {}
+            row=dict(name=data.get('song_title') or p.parent.name,lyrics=data.get('options',{}).get('lyrics',''))
+        else:
+            p=music(n,i)
+            row=tracks(n)[i].copy()
+        with p.open('rb') as f:key=hashlib.file_digest(f,'sha256').hexdigest()
+        w=COVERS/key
+        target=w/'scores'/(key+'.abc')
+        result=dict(id=hashlib.sha256(str(target).encode()).hexdigest(),duration=round(sf.info(p).duration))
+        if target.exists():return dict(cached=True,**result)
+        idle()
+        w.mkdir(exist_ok=True,parents=True)
+        save(w/'songs.json',[dict(row,path=str(p),sha256=key)])
+        start('Scoring','Cover-'+key[:12],w)
+        return dict(cached=False,**result)
+
 class Render(BaseModel):
+    score:str=Field(default='',max_length=64000)
+    score_semitones:int=Field(default=0,ge=-12,le=12)
+    score_octaves:int=Field(default=0,ge=-2,le=2)
+    plan_temp:float=Field(default=1,ge=.05,le=2)
+    abc_temp:float=Field(default=.7,ge=.05,le=2)
     song_title:str=Field(default='',max_length=120)
     save_mp3:bool=False
     lm_base:str=Field(default='flash',pattern='^(flash|king-balance|king-diverse)$')
@@ -550,7 +643,55 @@ def render(d:Render):
 
 @app.post('/render-parts')
 def render_parts(entries:list[Render]):
+    return queue_renders(entries)
+
+class Retake(BaseModel):
+    id:str
+    seconds:float=Field(ge=0,le=600)
+    seed:int=Field(ge=0,le=2147483647)
+
+@app.post('/retake')
+def retake(req:Retake):
+    inventory=files()
+    p=inventory.get(req.id)
+    check(p and p.name=='music.wav' and p.resolve().is_relative_to(R/'output/samples'),'Unknown source')
+    check(all((p.parent/f).is_file() for f in ('state.npz','events.jsonl','audio.f32','settings.json')),
+          'Retake needs the original saved session, including its audio cursor.')
+    check(req.seconds<sf.info(p).duration-1,'Leave at least one second to regenerate.')
+    meta=read(p.parent/'settings.json')
+    opt=meta['options']
+    adapter=meta.get('adapter') or {}
+    path=''
+    if adapter:
+        matches=[k for k,v in inventory.items() if v.suffix=='.safetensors' and v.stem==adapter['name']]
+        check(len(matches)==1,'Original LM LoRA missing or ambiguous. Restore the original adapter first.')
+        path=matches[0]
+    data=dict(opt)
+    data.update(opt['sampling']['music'])
+    data.update(adapter=path,scale=adapter.get('scale',1),seed=req.seed,language=opt.get('language') or '',
+                keyscale=opt.get('keyscale') or '',timesignature=opt.get('timesignature') or '',
+                song_title=(meta.get('song_title') or meta.get('label') or 'Song')[:90]+f' · Retake {req.seconds:g}s',
+                lm_base=meta.get('lm_base','flash'),dit=meta.get('dit',''),save_mp3=meta.get('save_mp3',False),
+                hissyfilter=meta.get('hissyfilter',0))
+    data.pop('score',None)  # The retained session already contains the plan and score.
+    try:song=Render(**data)
+    except ValueError:raise HTTPException(400,'This older session has incompatible generation settings.')
+    return queue_renders([song],req.model_dump())
+
+def queue_renders(entries,branch=None):
     check(1<=len(entries)<=12,'Queue between 1 and 12 songs at once.')
+    checked=set()
+    for d in entries:
+        d.score=d.score.strip()
+        check(d.score or not (d.score_semitones or d.score_octaves),'Load a score before shifting it.')
+        if not d.score:continue
+        check(d.lm_base=='flash','Covers require the original Flash LM.')
+        key=(d.score,d.score_semitones,d.score_octaves)
+        if key not in checked:
+            result=subprocess.run([str(R/'.infer/Scripts/python.exe'),'-X','utf8','studio/check_score.py'],
+                                  input=json.dumps(key),capture_output=True,text=True,encoding='utf8',timeout=30)
+            check(result.returncode==0,result.stdout.strip()[:300] or 'Score validation failed. Check the inference installation.')
+            checked.add(key)
     with lock:
         q=queue_state()
         items=[]
@@ -569,7 +710,9 @@ def render_parts(entries:list[Render]):
             check(d.caption.strip() and d.lyrics.strip(),'Enter a description and lyrics.')
         for d in entries:
             p=R/'logs'/('request-'+uuid.uuid4().hex+'.json')
-            save(p,d.model_dump())
+            payload=d.model_dump()
+            if branch:payload['retake']=branch
+            save(p,payload)
             item=dict(action='Generating',name=p.stem,request=p.name,title=d.song_title.strip() or 'Untitled song',
                       lm=d.lm_base,adapter=Path(d.adapter).stem if d.adapter and d.scale else '',dit=d.dit,
                       duration=d.duration,mp3=d.save_mp3,created=time.time())

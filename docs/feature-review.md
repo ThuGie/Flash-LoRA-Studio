@@ -1,0 +1,11 @@
+# Studio feature review
+
+| Workflow | Reference | What Studio now does | Remaining gaps |
+| --- | --- | --- | --- |
+| Cover an existing song | [Community fork](https://github.com/kenna36/Flash-LoRA-Studio/commits/main/) and [Flash covers](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/main/docs/COVER.md) | Reuse dataset, training and generated scores, import ABC or audio, edit, transpose and export. Use the existing optional SheetSage2 package. | Visual note editing, chord previews and transcription confidence. |
+| Explore alternatives | [Flash app](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/main/docs/APP.md) and [API](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/main/docs/API.md) | Consecutive seeds, separate temperatures for plan, score and music, and same-seed LM and DiT comparisons. Jobs run serially to limit VRAM use. | Per-bar score retakes and grouped version history. |
+| Fix a song | [Flash runtime](https://github.com/ACE-Music/ACE-Music-V1-Flash/tree/009c3c6b22ec88ce1309a5f461a0ed292bb120a1) | Branch a completed session at the playhead with a new seed. Recover the original model selection and check the LM adapter digest. The source remains intact. | Replacing only a phrase while preserving the original ending needs a different editing workflow. Historical DiT files lack a recorded digest. |
+| Audition and deliver | [Lucere Frequenza Studio](https://github.com/Estylon/Lucere-Frequenza-Studio) | Search songs, switch A/B at the same timestamp and download original or filtered versions in three formats. | Loudness matching, waveform editing and mastering. A/B preserves position but volumes can differ. |
+| Train and compare | [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer) | Existing tokenizer sweeps, benchmark, score conditioning, validation, aligned clips and samples now have richer training previews and controlled listening comparisons. | Exact exposure reporting needs actual sampled crop lengths and optimizer-step history. Epochs alone cannot supply those numbers. |
+
+King models generate directly. Switch to Flash for ABC. A cover supplies musical structure, while a retake continues the original generation cursor. Splitting lyrics creates independent songs and cannot be combined with score following or a batch comparison.

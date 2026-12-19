@@ -42,9 +42,23 @@ For long recordings, review line timings in **Analyzer** and approve accurate li
 
 ![Reviewing the training queue](docs/queue.png)
 
+## Covers, takes and listening
+
+- **Generate → Cover & score editor** uses the original Flash LM. Import or paste ABC, load an existing score, or install SheetSage2 in Settings for non-commercial transcription. Audio imports are stored in the Cover references dataset. Only use recordings you have permission to adapt.
+- **Extract from audio** runs on CPU while Studio is idle. After extraction, select **Load score**. Check the notes, duration and lyrics. Leave key, BPM and beats empty to follow the score. You can transpose the full score or shift a labeled vocal line. Transcription can miss melody or chords. The score does not copy a singer's voice.
+- **Render mode** can queue up to 12 consecutive seeds or compare adapters with the same seed. With both adapters selected, compare the selected base LM with original DiT, LM alone, DiT alone and both. LvW is an alternative renderer. The caption and trigger stay identical across comparisons.
+- **Library** searches titles, lyrics, descriptions and models. Compare A/B switches songs at the same playback time. Download the selected version as WAV, MP3 or 24-bit FLAC. Converting to FLAC cannot restore detail lost earlier.
+- **Retake from playhead** keeps the opening and queues a new ending with a different seed. The cut snaps to a music-token boundary. Keep the original session files and models. Older sessions without saved audio state cannot be retaken.
+
+Training previews include total training minutes, training and held-out counts, distinct captions, epochs, learning rate, rank and alpha. Counts reflect prepared clips before any refit.
+
+Thanks to [kenna36](https://github.com/kenna36/Flash-LoRA-Studio) for exploring cover mode and [Lucere Frequenza Studio](https://github.com/Estylon/Lucere-Frequenza-Studio) for the listening workflow inspiration. See the [feature review](docs/feature-review.md) for limitations.
+
 ## Generate and share settings
 
-Choose a **Genre preset** such as Rap or Reggae to set an editable BPM and key. **Custom** lets you set your own.\n\nUse **Auto duration** to estimate song length from lyrics and pace. Timing varies by performance. For long prompts, **Split into separate songs** queues independent parts, each with its own performance.
+Choose a **Genre preset** such as Rap or Reggae to set an editable BPM and key. **Custom** lets you set your own.
+
+Use **Auto duration** to estimate song length from lyrics and pace. Timing varies by performance. For long prompts, **Split into separate songs** queues independent parts, each with its own performance.
 
 **Export settings** and **Import settings** work on Generate and Training. The JSON files reference local models by name. Weights, audio and training datasets stay local. Song text, sample text and trigger phrases are optional. Review the file for identifying model names before sharing.
 
