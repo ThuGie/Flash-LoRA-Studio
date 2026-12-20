@@ -8,6 +8,11 @@ This project currently publishes changes on [main](https://github.com/ThuGie/Fla
 
 ## 2026-12-20
 
+### YuE2 memory fix · [`2cfd108`](https://github.com/ThuGie/Flash-LoRA-Studio/commit/2cfd1086a1983b624495db13ac54c0f577a73e89)
+
+- Process attention queries in blocks and offload unused output weights. Verified a 3,996-code render through all 16 synthesis steps and stereo decoding on an 11 GB RTX 2080 Ti.
+- Show synthesis progress in Monitor. Library identifies the original LM and distinguishes YuE2 playback from the source Flash DiT settings.
+
 ### Installation progress · [`eb13de7`](https://github.com/ThuGie/Flash-LoRA-Studio/commit/eb13de7a7f8727113227d092d5f830d1cba6bc91)
 
 - Show a progress banner across Studio during optional component installation. Refresh every two seconds while installing.
