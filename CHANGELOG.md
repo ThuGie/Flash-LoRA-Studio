@@ -8,6 +8,20 @@ This project currently publishes changes on [main](https://github.com/ThuGie/Fla
 
 ## 2026-12-20
 
+### Dashboard and experimental YuE2 rendering · [`4aa89a8`](https://github.com/ThuGie/Flash-LoRA-Studio/commit/4aa89a85cc4ba5bf2cc13960d0889102d361dc7c)
+
+- Monitor splits Live, Queue and Log. Active rendering takes priority over past training metrics. The queue tab shows waiting jobs and hold status.
+- Beginner mode adds page guidance and hides secondary metrics. Advanced restores the controls without resetting values.
+- Settings saves the start page, new song length, MP3 preference, theme and accent in the browser. Charts follow the color scheme.
+- Install YuE2 from Settings to render retained Flash codes into a separate Library WAV. The experimental renderer uses a dedicated dependency directory and checksum-verified model assets. Full audio output still needs hardware validation.
+- Updated the README and all eight screenshots with demo data.
+
+### Faster Library browsing · [`2b999c9`](https://github.com/ThuGie/Flash-LoRA-Studio/commit/2b999c9a73d890baac766467b92ecea3d388fbc8)
+
+- Scan each song directory once and reuse training configuration while listing adapters.
+- Display eight songs initially, load more on demand and defer settings details until opened. Search and playlists still use the full collection.
+- Guard against late responses overwriting a different page. Added a Library screenshot to the README.
+
 ### Active and archived training runs · [`70850e3`](https://github.com/ThuGie/Flash-LoRA-Studio/commit/70850e331220000a63959d9229c4934fbe000009)
 
 - **Fixed** — Monitor previously listed every saved project alongside usable adapters. It now opens on **Active** and selects a current run instead of defaulting to the oldest record.
