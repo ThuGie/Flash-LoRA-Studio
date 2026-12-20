@@ -77,7 +77,10 @@ function monitorLayout(){
  const busy=state.job.action&&!['Training','External run'].includes(state.job.action)
  $('#runPane').hidden=!!busy
  $('#taskPane').hidden=!busy||!!state.render_progress||state.job.action==='Installing'
- if(!$('#taskPane').hidden)$('#taskPane').textContent=state.job.action+' · '+(state.log.trim().split('\n').at(-1)||'Starting…').slice(-180)
+ const step=state.job.action==='YuE2'&&state.log.trim().split('\n').at(-1)?.match(/^YuE2 synthesis: (\d+)\/(\d+) steps$/)
+ if(step&&!$('#taskPane').hidden){
+  $('#taskPane').innerHTML=meter('YuE2 synthesis',step[1]+' / '+step[2]+' steps',100*step[1]/step[2])
+ }else if(!$('#taskPane').hidden)$('#taskPane').textContent=state.job.action+' · '+(state.log.trim().split('\n').at(-1)||'Starting…').slice(-180)
 }
 function persistentPlayer(){
  if($('#nowPlaying'))return

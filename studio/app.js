@@ -1077,7 +1077,7 @@ function compareAudio(f){
  const buttons=levels.length?`<div class="row versions">${[0,...levels].map(v=>`<button type="button" class="compact" aria-pressed="${v===0}" data-action="listenVersion:${index}-${v}">${v==='luni'?'Luni':v?v.toFixed(1)+'×':'Original'}</button>`).join('')}</div>`:''
  const available=filterOptions().filter(x=>!levels.includes(x))
  return `<div class="stack audition">${buttons}<audio controls preload="none" src="/file?id=${url(f.id)}"></audio>
- <div class="between"><a download="${esc(wavName(f))}" href="/file?id=${url(f.id)}">Save WAV</a><a class="saveMP3" href="/convert?fmt=mp3&id=${url(f.id)}" download>Save MP3</a><a class="saveFlac" href="/convert?fmt=flac&id=${url(f.id)}" download>Save FLAC</a>${f.retake?(state.components?.yue2?btn('yue2:'+index,'Render with YuE2','','compact'):btn('settings','Get YuE2','','compact')):''}${f.retake?btn('retake:'+index,'Retake from playhead','','compact'):''}${f.settings?btn('reuse:'+index,'Use settings','copy','compact'):''}</div>
+ <div class="between"><a download="${esc(wavName(f))}" href="/file?id=${url(f.id)}">Save WAV</a><a class="saveMP3" href="/convert?fmt=mp3&id=${url(f.id)}" download>Save MP3</a><a class="saveFlac" href="/convert?fmt=flac&id=${url(f.id)}" download>Save FLAC</a>${f.retake?(state.components?.yue2?btn('yue2:'+index,'Render with YuE2','','compact'):btn('settings','Get YuE2','','compact')):''}${f.retake?btn('retake:'+index,'Retake from playhead','','compact'):''}${f.settings?btn('reuse:'+index,f.settings.yue2_source?'Use Flash settings':'Use settings','copy','compact'):''}</div>
  ${filterOptions().length?(available.length?`<div class="row"><label>Audio filter<select aria-label="Filter strength">${available.map(v=>`<option value="${v}" ${v===1?'selected':''}>${filterName(v)}</option>`).join('')}</select></label>${btn('filterWav:'+index,'Create version','audio-lines','compact')}</div>`:''):btn('settings','Get audio filters','download','compact')}</div>`
 }
 let libraryResults=[]
@@ -1097,7 +1097,7 @@ function renderCards(reset){
   if(keep.has(f))continue
   const next=container.children[i]
   const target=next||container
-  target.insertAdjacentHTML(next?'beforebegin':'beforeend',`<div class="panel stack" data-song="${files.indexOf(f)}"><div class="between"><h3 class="file">${esc(songTitle(f)||'Untitled song')}</h3>${f.settings?btn('renameSong:'+files.indexOf(f),'Rename','pencil','compact'):''}<time>${new Date(f.date*1000).toLocaleString()}</time></div><p class="file">${esc(kingNames[f.settings?.lm_base]||'Flash')} · ${f.settings?.adapter?esc(f.settings.adapter.name)+' × '+esc(f.settings.adapter.scale):'No LM LoRA'} · ${esc(f.settings?.dit==='@lvw'?'LvW Music f4':f.settings?.dit||'Original DiT')}</p><p>${esc(f.settings?.options?.caption||'')}</p>${compareAudio(f)}<div class="songTools">${songTools(f,files.indexOf(f))}</div><details class="generationInfo"><summary>Generation settings</summary><pre></pre></details></div>`)
+  target.insertAdjacentHTML(next?'beforebegin':'beforeend',`<div class="panel stack" data-song="${files.indexOf(f)}"><div class="between"><h3 class="file">${esc(songTitle(f)||'Untitled song')}</h3>${f.settings?btn('renameSong:'+files.indexOf(f),'Rename','pencil','compact'):''}<time>${new Date(f.date*1000).toLocaleString()}</time></div><p class="file">${esc(kingNames[f.settings?.lm_base]||'Flash')} · ${f.settings?.adapter?esc(f.settings.adapter.name)+' × '+esc(f.settings.adapter.scale):'No LM LoRA'} · ${esc(f.settings?.yue2_source?'YuE2 from saved codes (no Flash DiT LoRA)':f.settings?.dit==='@lvw'?'LvW Music f4':f.settings?.dit||'Original DiT')}</p><p>${esc(f.settings?.options?.caption||'')}</p>${compareAudio(f)}<div class="songTools">${songTools(f,files.indexOf(f))}</div><details class="generationInfo"><summary>${f.settings?.yue2_source?'Source Flash settings and YuE2 details':'Generation settings'}</summary><pre></pre></details></div>`)
  }
  const more=$('#moreSongs')
  more.hidden=limit>=libraryResults.length
@@ -1350,7 +1350,7 @@ document.onclick=async e=>{
   return
  }
  if(a==='yue2'){
-  if(!confirm('Render a separate YuE2 WAV from the saved codes? Flash DiT weights and audio filters will not carry over.'))return
+  if(!confirm('Render a separate YuE2 WAV? The saved codes retain the LM LoRA’s influence. YuE2 replaces the Flash DiT and skips its LoRA and filters, so the singer may sound different.'))return
   await api('yue2?id='+url(files[v].id),{})
   await refresh();await show('Monitor');return
  }

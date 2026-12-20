@@ -62,7 +62,8 @@ def render(src):
     import numpy as np
     import torch
     import soundfile as sf
-    from yue2.pipeline import YuE2Pipeline, SemanticResult, SymbolicPlan
+    from yue2.pipeline import YuE2Pipeline
+    from yue2.nar import synthesize
     from yue2.protocol import SongRequest, GenerationConfig, token_prefixes
     from yue2 import modeling_yue2, modeling_vae
     if src == '--check':
@@ -77,8 +78,19 @@ def render(src):
     with YuE2Pipeline(MODEL, MODEL/'vae', device=device, memory_budget_gib=11,
                       offload_ar=gpu, generation_config=GenerationConfig(ode_steps=16)) as pipe:
         prefix = token_prefixes(request, pipe.tokenizer, [])
-        plan = SymbolicPlan(request, '', [], prefix)
-        latent = pipe.synthesize(SemanticResult(plan, codes, {}, False))
+        # The pipeline defaults to full-length CUDA attention, even on GPUs
+        # without fused BF16 kernels. Tile queries without cutting song context.
+        model = pipe._load_model(for_nar=True)
+        if gpu and model.lm_head.weight is not model.model.embed_tokens.weight:
+            model.lm_head.to('cpu')
+            torch.cuda.empty_cache()
+        def progress(step, total):
+            print(f'YuE2 synthesis: {step}/{total} steps', flush=True)
+        latent = synthesize(model, prefix, codes, seed,
+                            steps=pipe.generation_config.ode_steps,
+                            context=pipe.generation_config.context,
+                            query_chunk_size=128, offload_ar=gpu,
+                            on_progress=progress).detach().float().cpu().numpy()
         pcm = pipe.decode(latent)
     if pcm.ndim != 2 or pcm.shape[1] != 2 or abs(len(pcm)-len(codes)*1920)>1920 or not np.isfinite(pcm).all() or not pcm.any():
         raise ValueError('Invalid YuE2 audio')
