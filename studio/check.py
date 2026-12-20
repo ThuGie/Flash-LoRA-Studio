@@ -181,4 +181,28 @@ with tempfile.TemporaryDirectory(dir=s.R/'logs') as tmp, patch.object(s.shutil,'
     d.target='both'
     d.tokenizers=list(s.SUFFIX)[:2]
     assert len(s.train(d)['queued'])==4
+    # Archived runs stay reviewable, but only inactive history may be deleted.
+    entry=next(r.endpoint for r in s.app.routes if r.path=='/history/delete')
+    w=s.J/'Test'
+    cfg=w/'configs/training.json'
+    pending=s.queue_state()
+    assert 'Test' in s.run_history.active_names(s,['Test'],pending,{})
+    def protected():
+        try:entry('Test','Test')
+        except HTTPException:return
+        raise AssertionError('Deleted protected history')
+    protected()
+    s.save(s.Q,dict(pending=[],history=[dict(action='Training',name='Test')],hold=False))
+    weight=w/'output'/'test.safetensors'
+    weight.touch()
+    protected()
+    assert weight.exists() and cfg.exists()
+    weight.unlink()
+    assert not s.run_history.active_names(s,['Test'],s.queue_state(),{})
+    track=Path(s.tracks('Demo')[0]['path'])
+    sample=w/'output'/'demo.wav'
+    sample.touch()
+    entry('Test','Test')
+    assert 'Test' not in s.jobs() and sample.exists() and track.exists() and not cfg.exists()
+    assert not s.queue_state()['history']
 print('Dataset, edit, copy, validation, concurrency and snapshot tests passed')

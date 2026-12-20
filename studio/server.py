@@ -12,7 +12,7 @@ sys.path.insert(0,str(R/'trainer-v4'))
 from backend import captioner,paths
 import tempfile
 from starlette.background import BackgroundTask
-import lab,recipes
+import lab,recipes,run_history
 import components,render_progress
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 lock=threading.RLock()
@@ -482,10 +482,12 @@ threading.Thread(target=telemetry,daemon=True).start()
 @app.get('/status')
 def status(n:str=''):
     available=jobs()
-    if not n:n=available[-1] if available else ''
-    w=folder(n) if n else R
-    rows=events(w)
     running=active()
+    queue=queue_state()
+    live=run_history.active_names(sys.modules[__name__],available,queue,running)
+    if n not in available:n=running.get('name') if running.get('name') in live else live[0] if live else ''
+    w=folder(n) if n else R
+    rows=events(w) if n else []
     tracksfile=w/('dataset/manifest.json' if w==R else 'songs.json')
     cfg=read(w/'configs/training.json') if n else {}
     stem_progress=[]
@@ -500,7 +502,7 @@ def status(n:str=''):
         stem_progress.append(dict(track=info['song']['name'],device=info['device'],model=info.get('method','demucs'),percent=int(matches[-1]) if matches else 0))
     job=render_job
     progress=render_progress.report(job[0],job[1],job[2].poll(),job[3],job[4]) if job else None
-    return dict(render_progress=progress,components=components.ready(),selected=n,dit_models=[p.parent.parent.name for p in J.glob('*/merged/ready.json')],queue=queue_state(),presets=PRESETS,stem_progress=stem_progress,job=running,last=current,exit=proc.poll() if proc else None,paused=(w/'pause').exists() or (w/'dit/pause').exists(),gpu=gpu,ram=psutil.virtual_memory().percent,free=round(shutil.disk_usage(R).free/2**30,1),jobs=jobs(),config=cfg,datasets=[p.parent.name for p in D.glob('*/tracks.json')],tracks=len(read(tracksfile)) if n else 0,events=rows[-5000:],captioner=captioner.installed(),download=round(100*captioner.fetched_bytes()/captioner.total_bytes()),log=tail(R/'logs'/('analyzer.txt' if running.get('action')=='Analyzing' and proc is None else 'run.txt' if running.get('action')=='External run' or (not current and w==R) else 'studio.txt')))
+    return dict(render_progress=progress,components=components.ready(),selected=n,dit_models=[p.parent.parent.name for p in J.glob('*/merged/ready.json')],queue=queue,presets=PRESETS,stem_progress=stem_progress,job=running,last=current,exit=proc.poll() if proc else None,paused=(w/'pause').exists() or (w/'dit/pause').exists(),gpu=gpu,ram=psutil.virtual_memory().percent,free=round(shutil.disk_usage(R).free/2**30,1),jobs=available,live_runs=live,config=cfg,datasets=[p.parent.name for p in D.glob('*/tracks.json')],tracks=len(read(tracksfile)) if n else 0,events=rows[-5000:],captioner=captioner.installed(),download=round(100*captioner.fetched_bytes()/captioner.total_bytes()),log=tail(R/'logs'/('analyzer.txt' if running.get('action')=='Analyzing' and proc is None else 'run.txt' if running.get('action')=='External run' or (not current and w==R) else 'studio.txt')))
 @app.get('/files')
 def inventory():
     return [dict(tokenizer=PRESETS.get(read(J/k.split('/')[1]/'configs/training.json').get('tokenizer','flash-audiotok-lm'),'Other') if k.startswith('projects/') else 'HoppouAI LM',trigger=read(J/k.split('/')[1]/'configs/training.json').get('trigger','') if k.startswith('projects/') else '',mp3=mp3_levels(p) if p.name=='music.wav' else [],filtered=filtered(p) if p.name=='music.wav' else [],id=k,retake=p.name=='music.wav' and all((p.parent/f).is_file() for f in ('state.npz','audio.f32','events.jsonl','settings.json')),size=p.stat().st_size,date=p.stat().st_mtime,settings=read(p.parent/'settings.json') if p.suffix=='.wav' and (p.parent/'settings.json').exists() else None) for k,p in files().items()]
@@ -934,6 +936,7 @@ def export(n:str,target:str):
         return dict(dataset=target)
 
 
+run_history.register(sys.modules[__name__],'training.json')
 lab.register(sys.modules[__name__],'training.json')
 if __name__=='__main__':
     startup=queue_state()

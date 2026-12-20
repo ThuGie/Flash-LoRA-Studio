@@ -362,6 +362,39 @@ function chart(id,series,unit,empty){
  c.onpointerleave=()=>draw(xs[index=latest])
  c.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();index=Math.max(0,Math.min(xs.length-1,index+(e.key==='ArrowLeft'?-1:1)));draw(xs[index])}}
 }
+function visibleRuns(s=state,archived=archiveMode){
+ return s.jobs.filter(n=>s.live_runs.includes(n)!==archived)
+}
+let archiveMode=false,restoreDraft=null
+function historyControls(){
+ const list=visibleRuns()
+ return `<div class="row historyBar">
+ <label>Show<select id="historyView"><option value="active">Active (${state.live_runs.length})</option><option value="archive" ${archiveMode?'selected':''}>Archived (${state.jobs.length-state.live_runs.length})</option></select></label>
+ ${list.length?`<label>Training run<select aria-label="Run" id="run">${opt(list,run)}</select></label>`+btn('restoreRun','Restore settings','copy','compact')+(archiveMode?btn('deleteHistory','Delete history','','compact'):''):'<span>No '+(archiveMode?'archived':'active')+' runs</span>'}
+ </div>`
+}
+async function selectHistory(archived,name){
+ archiveMode=archived
+ run=name||visibleRuns()[0]||''
+ const selected=run
+ const updated=await api('status?n='+url(selected))
+ if(selected!==run||page!=='Monitor')return
+ state=updated
+ await show('Monitor')
+}
+async function restoreRun(){
+ const c=state.config
+ if(!run||state.selected!==run)return
+ const datasetName=c.dataset||run
+ if(!state.datasets.includes(datasetName))throw Error('The original dataset is unavailable. Recreate it before restoring settings.')
+ const target=c.dit_only?'dit':'lm'
+ const d={...c,target,tokenizers:[c.tokenizer||'flash-audiotok-lm'],sample_use_dit:false,sweep:false}
+ if(c.dit_only)Object.assign(d,{dit_rank:c.rank,dit_alpha:c.alpha,dit_lr:c.lr,dit_epochs:c.epochs,dit_checkpointing:c.checkpointing,dit_margin:c.margin})
+ let name=run.slice(0,32).trim()+' copy',i=2
+ while(state.jobs.includes(name))name=run.slice(0,32).trim()+' copy '+i++
+ restoreDraft={name,dataset:datasetName,settings:d}
+ await show('Training')
+}
 function monitor(){
  const queue=$('#queueDisplay')
  if(queue){
@@ -375,6 +408,10 @@ function monitor(){
  }
  if(state.render_progress&&(!state.jobs.length||state.job.action==='Generating'||state.job.action==='Filtering')){
   $('#overview').innerHTML=''
+  return
+ }
+ if(!visibleRuns().length&&state.jobs.length){
+  $('#overview').innerHTML='<div class="panel">No '+(archiveMode?'archived':'active')+' training runs. Switch the filter above to see other runs.</div>'
   return
  }
  if(!state.jobs.length){
@@ -411,6 +448,7 @@ function monitor(){
  const rendering=active&&s.log.trim().split('\n').at(-1)?.includes(' | ')&&s.log.includes('pipeline |')
  let status=rendering?(k?'Rendering sample':'Rendering baseline'):done?'Completed':s.paused?(active?'Pause requested':'Paused'):active?(k?'Training':'Preparing'):'Idle'
  let controls=s.job.action==='Training'&&active?(s.config.dit_only?(s.paused?btn('resume','Continue DiT','play'):btn('pause','Pause DiT','pause')):btn('pause','Pause after epoch','pause')):!s.job.action&&(!done||s.paused)?btn('resume','Resume','play'):''
+ if(archiveMode)controls=''
  const showJob=!s.render_progress&&(s.job.action&&!['Training','External run'].includes(s.job.action)||s.exit||s.log.includes('pipeline |'))
  const logMessage=s.log.trim().split('\n').at(-1)?.slice(-200)
  $('#overview').innerHTML=`${showJob?`<section class="panel"><div class="between"><h2>${esc(s.exit?'Job failed':s.job.action==='External run'?'Rendering samples':s.job.action||'Last job')}</h2>${btn('page:Library','Open library','folder-open','compact')}</div><p class="file">${esc(logMessage)}</p></section>`:''}<section class="panel"><div class="between"><h2>${esc(run)} · ${esc(state.presets[state.config?.tokenizer||'flash-audiotok-lm'])} <span class="muted">/ ${fin?'All songs':refit||val.length?'Validation run':'Training'}</span></h2><div class="row"><span class="${active||done?'good':'muted'} dot">${status}</span>${controls}</div></div>
@@ -1065,7 +1103,7 @@ async function show(next){
  $('nav').innerHTML=Object.entries(nav).map(([k,i])=>btn('page:'+k,k,i,page===k?'active':'')).join('')
  $('#crumb').textContent='ACE Music V1 Flash   /   '+page
  if(page==='Monitor'){
- view.innerHTML=title('Run monitor','Live generation and training progress.',`<select aria-label="Run" id="run">${opt(state.jobs,run)}</select>`+btn('page:Training','New run','plus','primary'))+'<div id="renderProgress" hidden></div><div id="queueDisplay"></div><div id="overview" class="stack"></div><details class="panel pad"><summary>Process log</summary><pre id="log"></pre></details>'
+ view.innerHTML=title('Run monitor','Live generation and training progress.',btn('page:Training','New run','plus','primary'))+historyControls()+'<div id="renderProgress" hidden></div><div id="queueDisplay"></div><div id="overview" class="stack"></div><details class="panel pad"><summary>Process log</summary><pre id="log"></pre></details>'
  monitor()
  }else if(page==='Datasets')await datasets()
  else if(page==='Stems'&&state.components?.stems===false)view.innerHTML=title(extras.stems[0],extras.stems[1],btn('settings','Install in Settings','download','primary'))
@@ -1158,7 +1196,9 @@ async function refresh(){
  if(requested!==run)return
  const target=s.job.action==='Training'&&s.jobs.includes(s.job.name)?s.job.name:null
  const changed=target&&(!old||old.job.action!=='Training'||old.job.name!==target)
- const next=changed?target:!old&&s.jobs.includes(s.last?.name)?s.last.name:requested
+ if(changed)archiveMode=false
+ const visible=visibleRuns(s)
+ const next=changed?target:visible.includes(requested)?requested:visible[0]||''
  if(next!==requested){
    s=await api('status?n='+url(next))
    if(requested!==run)return
@@ -1166,7 +1206,7 @@ async function refresh(){
  }
  state=s
  if(s.job.action!=='Scoring'&&$('#covers')?.finishExtraction)await $('#covers').finishExtraction()
- if(!s.jobs.includes(run))run=s.selected
+ if(!visible.includes(run))run=visible[0]||''
  if(!s.datasets.includes(dataset))dataset=s.datasets[0]
  if(!s.datasets.includes(reviewSet))reviewSet=dataset
  if(page==='Training')$('#train')?.updatePlan?.()
@@ -1174,7 +1214,7 @@ async function refresh(){
 
    if(page==='Monitor'){await show('Monitor');return}
  }
- if($('#run')&&JSON.stringify(old.jobs)!==JSON.stringify(s.jobs))$('#run').innerHTML=opt(s.jobs,run)
+ if(page==='Monitor'&&JSON.stringify([old.jobs,old.live_runs])!==JSON.stringify([s.jobs,s.live_runs])){await show('Monitor');return}
  if(page==='Stems'&&old.stem_progress?.length&&!s.stem_progress?.length){await show('Stems');toast('Stem list refreshed')}if(old.job.action&&!s.job.action){toast(s.exit?'Job failed. See the monitor log.':'Job finished',!!s.exit);if(!dirty&&['Settings','Library','Datasets','Stems'].includes(page))await show(page)}
  chromeUI();if(page==='Monitor')monitor()
 }
@@ -1205,6 +1245,18 @@ document.onclick=async e=>{
   b.disabled=true
   try{await api('retake',{id:file.id,seconds,seed:Number(answer)});toast('Retake queued. Follow it in Monitor.')}
   finally{b.disabled=false}
+  return
+ }
+ if(a==='restoreRun')return restoreRun()
+ if(a==='deleteHistory'){
+  const n=run
+  const confirmName=prompt('Permanently remove '+n+' from history, including training logs and run settings? Songs, source datasets and weights stay intact. Type the exact run name to confirm.')
+  if(confirmName===null)return
+  if(confirmName!==n)return toast('Run name did not match. Nothing deleted.',true)
+  await api('history/delete?n='+url(n)+'&confirm='+url(confirmName),{})
+  state=await api('status')
+  await selectHistory(visibleRuns(state,true).length>0)
+  toast('Training history removed')
   return
  }
  if(a==='manageQueue'){labTab='Queue';return show('Tools')}
@@ -1282,7 +1334,8 @@ document.onchange=async e=>{
  $('#insertTrigger').hidden=!tr;updateComposition()
  }
  if(t.name==='method')$('[name=overlap]').disabled=t.value==='demucs'
- if(t.id==='run'){run=t.value;state=await api('status?n='+url(run));await show('Monitor')}
+ if(t.id==='historyView')return selectHistory(t.value==='archive')
+ if(t.id==='run')return selectHistory(archiveMode,t.value)
  if(t.id==='dataset'){if(dirty&&!confirm('Discard unsaved edits?')){t.value=dataset;return}dataset=t.value;idx=0;dirty=false;await datasets()}
  if(t.name==='interval')localStorage.interval=t.value
  if(t.name==='dit')syncRenderer()

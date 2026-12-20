@@ -145,3 +145,5 @@
 @media print{aside,header,button,.labTabs,#nowPlaying{display:none!important}main{margin:0}body{color:black;background:white}}
 
 #modelAlerts{color:var(--key);margin-left:8px}.modelItem{border-top:1px solid var(--border);padding-top:14px}.modelItem .between{flex-wrap:wrap}header:has(#modelAlerts:not([hidden])){flex-wrap:wrap;height:auto;min-height:60px}
+
+.historyBar{align-items:flex-end;flex-wrap:wrap;margin-bottom:18px}.historyBar label{max-width:100%}.historyBar select{max-width:100%}.historyBar [data-action=deleteHistory]{color:var(--bad)}

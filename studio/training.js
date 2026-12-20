@@ -178,7 +178,7 @@ function bindTraining(options){
  $('#sendPlan').onclick=async e=>{
   const b=e.currentTarget;b.disabled=true
   try{
-   const r=await api('train',plan);dirty=false;modal.close();run=r.queued[0];phase='train';await refresh();await show('Monitor');toast('Queued '+r.queued.length+' job(s)')
+   const r=await api('train',plan);archiveMode=false;dirty=false;modal.close();run=r.queued[0];phase='train';await refresh();await show('Monitor');toast('Queued '+r.queued.length+' job(s)')
   }catch(err){modal.close();toast(err.message,true)}finally{b.disabled=false}
  }
  $('#applyRec').onclick=()=>{
@@ -251,6 +251,12 @@ function bindTraining(options){
    localStorage.experience='expert';modeButton();dirty=true;paint();toast('Settings imported. Check your local dataset and sample text.')
   }catch{toast('Invalid preset or missing tokenizer or encoder.',true)}
   e.target.value=''
+ }
+ if(restoreDraft){
+  const d=restoreDraft;restoreDraft=null
+  f.dataset.value=d.dataset;f.trigger.value=d.dataset;f.namedItem('name').value=d.name
+  const file=new Blob([JSON.stringify({version:1,kind:'training',settings:d.settings})])
+  $('#loadConfig').onchange({target:{files:[file]}})
  }
  loadTracks()
 }

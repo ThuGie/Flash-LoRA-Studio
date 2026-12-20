@@ -93,7 +93,7 @@ def register(s,config):
                 result['samples'].append(dict(metrics=read(p.with_suffix('.metrics')),label=p.stem,id=wav.relative_to(R).as_posix()))
         result['hardware']=c.get('gpu_at_start','Unknown')
         result['recipe']={k:v for k,v in c.items() if k in s.Train.model_fields and k not in ('name','dataset','trigger','sample_caption','sample_lyrics','sample_dit','text_notes')}
-        result['recipe'].update(tokenizers=[c.get('tokenizer','wannabe-v3')],target='dit' if c.get('dit_only') else 'lm')
+        result['recipe'].update(tokenizers=[c.get('tokenizer','flash-audiotok-lm')],target='dit' if c.get('dit_only') else 'lm')
         result['samples'].sort(key=lambda row:row['label'])
         result['trials']=[]
         prefix=re.fullmatch(r'(.+)-T[123]',n)
