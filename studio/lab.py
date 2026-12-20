@@ -177,10 +177,15 @@ def register(s,config):
             s.save(s.Q,q)
     def candidates():
         for key in ('king-balance','king-diverse','luni','lvw','ms2','hissyfilter'):
+            if model_updates.active(key):continue
             paths=([king.weights(key)] if key in king.PINS else
                    [variants.location(key)/part for part in variants.PINS[key]] if key in variants.PINS else
                    [R/'models'/flash_tools.PINS[key]['folder']/part for part in flash_tools.PINS[key]['files']])
             yield key,[p for p in paths if p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(R/'models')]
+        for key,(_,_,_,parts) in model_updates.catalog().items():
+            for copy in (model_updates.BASE/key).glob('*'):
+                if not re.fullmatch('[a-f0-9]{40}',copy.name) or copy.name==model_updates.active(key).get('revision'):continue
+                yield key+' · inactive '+copy.name,[copy/n for n in parts if (copy/n).is_file()]
         for w in s.J.iterdir():
             if w.is_dir() and w.resolve().parent==s.J and w.name in s.jobs():
                 for label,pat in [('epoch weights','checkpoints/*/e*.safetensors'),('resume state','checkpoints/*/resume.pt')]:
@@ -214,20 +219,8 @@ def register(s,config):
                         if re.fullmatch(r'[A-Za-z0-9._-]+/[A-Za-z0-9._-]+',m['id']):found.add(m['id'])
             except (OSError,ValueError,KeyError):continue
         return sorted(found)
-    @app.get('/lab/models')
-    def models():
-        catalog={k:('longyu1315/'+k+'-preview',v[0]) for k,v in king.PINS.items()}
-        catalog.update({k:(v['repo'],v['revision']) for k,v in flash_tools.PINS.items()})
-        for k,parts in variants.PINS.items():
-            url=next(v[0] for v in parts.values() if 'huggingface.co/' in v[0])
-            catalog[k]=url.split('huggingface.co/')[1].split('/resolve/')[0],url.split('/resolve/')[1].split('/')[0]
-        def fetch(k):
-            repo,pin=catalog[k]
-            try:
-                with urllib.request.urlopen('https://huggingface.co/api/models/'+repo,timeout=8) as f:latest=json.load(f)['sha']
-            except Exception:latest=''
-            return dict(key=k,repo=repo,pin=pin,latest=latest)
-        with concurrent.futures.ThreadPoolExecutor(4) as pool:return list(pool.map(fetch,catalog))
+    import model_updates
+    model_updates.register(s,idle)
     @app.post('/lab/version')
     def version(action:str,expected:str=''):
         with s.lock:

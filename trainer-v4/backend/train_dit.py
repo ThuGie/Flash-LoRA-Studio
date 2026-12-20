@@ -33,7 +33,7 @@ def encode_songs(run, songs):
     if luni:
         sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'studio'))
         import variants
-        revision='luni-'+variants.PINS['luni']['spec_encoder_4096.safetensors'][2]
+        revision='luni-'+variants.model_updates.spec('luni','spec_encoder_4096.safetensors',*variants.PINS['luni']['spec_encoder_4096.safetensors'][1:])[1]
     if ms2:
         sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'studio'))
         import flash_tools
@@ -49,7 +49,7 @@ def encode_songs(run, songs):
                 else:
                     encoder = flash_tools.load('ms2','cuda') if ms2 else latents.load_encoder('cuda')
             if ms2:
-                out.append(latents.ms2_latent(encoder,song['path'],flash_tools.PINS['ms2']['revision']))
+                out.append(latents.ms2_latent(encoder,song['path'],flash_tools.effective('ms2')['revision']))
             else:
                 out.append(latents.song_latent(encoder, song['path'],revision))
             run.emit('tokenize', i=i, n=len(songs), name=song['name'], what='latent', seconds=round(len(out[-1]) / 25))

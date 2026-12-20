@@ -176,11 +176,10 @@ async function labPage(){
    await api('lab/clean?key='+url(k)+'&expected='+v,{});await labPage()
   })
  }else{
-  body.innerHTML=panel('Model manager',`<p>Check supported Hugging Face repositories against Studio’s tested revisions. New revisions may only change documentation. Install supported versions in Settings. Remove optional weights in Storage.</p><div class="row">${labBtn('checkHF','Check Hugging Face')}${btn('page:Settings','Install components')}</div><div class="stack" id="hfList"></div>${labBtn('discoverHF','Discover tagged releases')}<div class="stack" id="releaseList"></div>`)+panel('Studio updater',`<p>Official Git clones only. Changes require restarting Studio. Rollback restores the previous tracked code without changing your music.</p>${labBtn('checkGit','Check GitHub')}<div id="gitInfo" class="stack"></div>`)
-  $('#checkHF').onclick=async()=>{
-   const out=$('#hfList');out.textContent='Checking revisions…'
-   out.innerHTML=(await api('lab/models')).map(x=>line(`<a href="https://huggingface.co/${esc(x.repo)}" target="_blank" rel="noopener">${esc(x.key)}</a>`,(state.components[x.key]?'Installed':'Available')+' · '+x.pin.slice(0,8)+' · '+(!x.latest?'Offline':x.pin===x.latest?'Current':'Remote '+x.latest.slice(0,8)))).join('')
-  }
+  body.innerHTML=panel('Model manager',`<p>Check installed models when Studio opens and every six hours while it stays open. Only compatible weight files can be updated. Studio keeps the tested version for rollback.</p>
+ <label class="row"><input type="checkbox" id="autoModels">Automatic checks and in-app notices</label>
+ <label class="row"><input type="checkbox" id="desktopModels">Desktop notifications while Studio is open</label><div class="row">${labBtn('checkHF','Check Hugging Face')}${btn('page:Settings','Install components')}</div><div class="stack" id="hfList"></div>${labBtn('discoverHF','Discover tagged releases')}<div class="stack" id="releaseList"></div>`)+panel('Studio updater',`<p>Official Git clones only. Changes require restarting Studio. Rollback restores the previous tracked code without changing your music.</p>${labBtn('checkGit','Check GitHub')}<div id="gitInfo" class="stack"></div>`)
+  setupModelChecks()
   $('#discoverHF').onclick=async()=>{
    const out=$('#releaseList');out.textContent='Checking adapter and fine-tune tags…'
    const matches=await api('lab/discover')
@@ -195,4 +194,97 @@ async function labPage(){
    }
   }
  }
+}
+let modelRows=[],checkingModels=null,nextModelCheck=0,updatingKey=''
+function updateNotices(){
+ const changes=modelRows.filter(r=>state?.components?.[r.key]&&r.latest&&r.latest!==r.pin&&localStorage['ack-'+r.key]!==r.latest)
+ const weights=changes.filter(r=>Object.keys(r.changed).length&&!r.blocked.length)
+ let b=$('#modelAlerts')
+ if(!b){
+  b=document.createElement('button');b.id='modelAlerts';b.className='compact'
+  b.onclick=()=>{labTab='Updates';return show('Tools')}
+  $('header').append(b)
+ }
+ b.hidden=!changes.length
+ b.textContent=weights.length?weights.length+' model update'+(weights.length===1?'':'s'):changes.length+' repository change'+(changes.length===1?'':'s')
+ b.title='Review new Hugging Face revisions in Tools → Updates'
+ for(const r of changes){
+  if(localStorage['seen-'+r.key]===r.latest)continue
+  const message=extras[r.key][0]+(weights.includes(r)?' has new weights.':r.blocked.length?' needs compatibility review.':' repository changed. Installed weights are current.')
+  toast(message+' Open Tools → Updates.')
+  if(localStorage.desktopModels==='yes'&&window.Notification?.permission==='granted'){
+   try{const note=new Notification('Flash Studio',{body:message,tag:r.key});note.onclick=()=>{window.focus();b.click()}}catch{}
+  }
+  localStorage['seen-'+r.key]=r.latest
+ }
+}
+function modelTick(){
+ if(!state)return
+ if(state.job.action==='Updating')updatingKey=state.job.name
+ else if(updatingKey){
+  const key=updatingKey;updatingKey=''
+  toast(state.exit?'Model update failed. See Monitor.':extras[key][0]+' updated.',!!state.exit)
+  nextModelCheck=0
+ }
+ if(!checkingModels&&Date.now()>=nextModelCheck&&localStorage.modelAuto!=='off')checkModels().catch(()=>{})
+}
+async function checkModels(force=false){
+ if(checkingModels)return checkingModels
+ nextModelCheck=Date.now()+900000
+ checkingModels=api('lab/models?force='+force).then(rows=>{
+  modelRows=rows
+  if(rows.every(r=>r.latest))nextModelCheck=Date.now()+21600000
+  updateNotices();paintModels()
+ }).finally(()=>{checkingModels=null})
+ return checkingModels
+}
+function paintModels(){
+ const out=$('#hfList')
+ if(!out)return
+ out.innerHTML=modelRows.map(r=>{
+  const installed=state.components[r.key],changes=Object.keys(r.changed),bytes=Object.values(r.changed).reduce((a,v)=>a+v.size,0)
+  const status=!r.latest?'Check unavailable':r.blocked.length?'Release needs a Studio compatibility update':changes.length?'New weights · '+(bytes/1048576).toFixed(1)+' MiB':r.latest===r.pin?'Current':'Repository changed · same weights'
+  const note=r.key==='lvw'&&r.extra.includes('refine.safetensors')?'The optional refinement requires Apple MLX streaming. The NVIDIA renderer uses the merged DiT.':''
+  return `<section class="stack modelItem"><div class="between"><strong>${esc(extras[r.key][0])}</strong><span>${esc(status)}</span></div>
+  <p>${installed?'Installed':'Tested revision'} ${r.pin.slice(0,8)} · <a target="_blank" rel="noopener" href="https://huggingface.co/${esc(r.repo)}/commits/main">Release history ${r.latest.slice(0,8)}</a></p>
+  ${note?'<p>'+note+'</p>':''}${changes.length?'<p>'+changes.map(esc).join(', ')+'</p>':''}
+  <div class="row">
+  ${!installed?btn('page:Settings','Install in Settings','','compact'):changes.length&&!r.blocked.length&&r.latest?labBtn('apply-'+r.key,'Update weights'):''}
+  ${r.pin!==r.baseline?labBtn('restore-'+r.key,'Restore tested version'):''}
+  ${installed&&r.latest&&r.pin!==r.latest&&localStorage['ack-'+r.key]!==r.latest?labBtn('ack-'+r.key,'Dismiss this revision'):''}</div></section>`
+ }).join('')
+ for(const r of modelRows){
+  const ack=$('#ack-'+r.key)
+  if(ack)ack.onclick=()=>{localStorage['ack-'+r.key]=r.latest;updateNotices();paintModels()}
+  for(const back of [false,true]){
+   const b=$('#'+(back?'restore-':'apply-')+r.key)
+   if(b)b.onclick=async()=>{
+    if(!confirm(back?'Switch back to the original tested weights?':'Install community weights for '+extras[r.key][0]+'? Studio verifies the checksum and tensor layout. Sound quality may change. The original weights stay available.'))return
+    b.disabled=true
+    try{
+     await api('lab/model-update?key='+url(r.key)+'&revision='+(back?r.pin:r.latest)+'&rollback='+back,{})
+     if(back){await checkModels(true);toast('Restored tested version.')}
+     else{updatingKey=r.key;await show('Monitor')}
+    }finally{b.disabled=false}
+   }
+  }
+ }
+}
+function setupModelChecks(){
+ const auto=$('#autoModels'),desktop=$('#desktopModels')
+ auto.checked=localStorage.modelAuto!=='off'
+ auto.onchange=()=>{localStorage.modelAuto=auto.checked?'on':'off';if(auto.checked)return checkModels()}
+ desktop.checked=localStorage.desktopModels==='yes'&&window.Notification?.permission==='granted'
+ desktop.onchange=async()=>{
+  if(desktop.checked&&(!window.Notification||await Notification.requestPermission()!=='granted')){
+   desktop.checked=false;toast('Desktop notifications unavailable. In-app alerts still work.')
+  }
+  localStorage.desktopModels=desktop.checked?'yes':'no'
+ }
+ $('#checkHF').onclick=async e=>{
+  const b=e.currentTarget;b.disabled=true;b.textContent='Checking…'
+  try{await checkModels(true)}finally{b.disabled=false;b.textContent='Check Hugging Face'}
+ }
+ if(modelRows.length)paintModels()
+ else if(auto.checked)checkModels().catch(()=>toast('Could not check model updates. Try again later.'))
 }

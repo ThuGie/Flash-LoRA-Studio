@@ -17,6 +17,8 @@ def apply_filter(src,level):
         execute('.venv','studio/flash_tools.py',str(src),str(target),str(level))
     return target
 if action=='Installing':execute('.venv','studio/components.py',n)
+elif action=='Updating':
+    execute('.venv','studio/model_updates.py',n,where)
 elif action=='Scoring':execute('.venv','scripts/v4_scores.py',str(w))
 elif action=='Tokenizing':
     spec=read(w/'probe.json')

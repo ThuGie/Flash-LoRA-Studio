@@ -1,5 +1,5 @@
 from pathlib import Path
-import hashlib,sys,os
+import hashlib,sys,os,model_updates
 ROOT=Path(__file__).resolve().parents[1]
 PINS={
   "luni": {
@@ -59,10 +59,10 @@ PINS={
 }
 
 def location(key):
-    return ROOT/'models/variants'/key
+    return model_updates.folder(key,ROOT/'models/variants'/key)
 
 def ready(key):
-    try:return all((location(key)/name).stat().st_size==size for name,(_,size,_) in PINS[key].items())
+    try:return all((location(key)/name).stat().st_size==model_updates.spec(key,name,size,digest)[0] for name,(_,size,digest) in PINS[key].items())
     except OSError:return False
 
 def install(key,fetch):

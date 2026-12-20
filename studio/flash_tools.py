@@ -1,6 +1,6 @@
 """Pinned optional ACE Music model downloads and isolated inference."""
 from pathlib import Path
-import hashlib,sys,os
+import hashlib,sys,os,model_updates
 ROOT=Path(__file__).resolve().parents[1]
 PINS={
   "hissyfilter": {
@@ -79,9 +79,14 @@ PINS={
   }
 }
 
-def installed(key):
+def effective(key):
     pin=PINS[key]
-    folder=ROOT/'models'/pin['folder']
+    return dict(pin,revision=model_updates.active(key).get('revision',pin['revision']),
+                files={n:model_updates.spec(key,n,*v) for n,v in pin['files'].items()})
+
+def installed(key):
+    pin=effective(key)
+    folder=model_updates.folder(key,ROOT/'models'/pin['folder'])
     try:
         return all((folder/n).stat().st_size==size for n,(size,_) in pin['files'].items())
     except OSError:return False
@@ -94,8 +99,8 @@ def download(key,fetch):
 
 def load(key,device):
     import torch,importlib
-    pin=PINS[key]
-    folder=ROOT/'models'/pin['folder']
+    pin=effective(key)
+    folder=model_updates.folder(key,ROOT/'models'/pin['folder'])
     runtime=folder/'runtime'/pin['revision']
     for n,(_,digest) in pin['files'].items():
         buf=(folder/n).read_bytes()

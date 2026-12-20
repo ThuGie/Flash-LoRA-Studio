@@ -1139,6 +1139,7 @@ function paintRender(){
  ${end?'':`<p class="renderHint">${r.filter_running?'Based on processed audio windows.':r.calibrated?'Estimated from local renders and live progress.':'Overall progress is approximate. Full timing becomes available after a completed render.'}${r.filtering&&!r.filter_running?' Hissyfilter runs after the original WAV.':''}</p>`}</section>`
 }
 function chromeUI(){
+ modelTick()
  modeButton();persistentPlayer()
  paintRender()
  toolCards()

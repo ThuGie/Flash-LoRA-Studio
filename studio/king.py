@@ -1,6 +1,6 @@
 """Optional no-ABC King LM checkpoints. Share the installed Flash runtime and DiT."""
 from pathlib import Path
-import os,tempfile
+import os,tempfile,model_updates
 ROOT=Path(__file__).resolve().parents[1]
 PINS={
  'king-balance':('877ee9be0a0e734f426af04c012942f57e3fcbbf',3896914424,'0cd1714d0faee9cbfa2184f27de17abdead38557e89ad9b6884202d81749d3f0'),
@@ -8,10 +8,10 @@ PINS={
 }
 
 def weights(key):
-    return ROOT/'models/variants'/key/PINS[key][0]/'model.safetensors'
+    return model_updates.folder(key,ROOT/'models/variants'/key/PINS[key][0])/'model.safetensors'
 
 def ready(key):
-    try:return key in PINS and weights(key).stat().st_size==PINS[key][1]
+    try:return key in PINS and weights(key).stat().st_size==model_updates.spec(key,'model.safetensors',*PINS[key][1:])[0]
     except OSError:return False
 
 def install(key,fetch):

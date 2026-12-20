@@ -143,3 +143,5 @@
 #confirmPlan{max-height:88vh;overflow:auto}aside{overflow-y:auto}
 @media(max-width:760px){#nowPlaying{left:0;padding:6px}header{flex-wrap:wrap}}
 @media print{aside,header,button,.labTabs,#nowPlaying{display:none!important}main{margin:0}body{color:black;background:white}}
+
+#modelAlerts{color:var(--key);margin-left:8px}.modelItem{border-top:1px solid var(--border);padding-top:14px}.modelItem .between{flex-wrap:wrap}header:has(#modelAlerts:not([hidden])){flex-wrap:wrap;height:auto;min-height:60px}
