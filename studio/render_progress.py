@@ -1,5 +1,5 @@
 """Report measured Flash events and estimate the unreported work from local timings."""
-import json, time, statistics
+import re, json, time, statistics
 from functools import lru_cache
 from pathlib import Path
 
@@ -122,6 +122,20 @@ def snapshot(path,started,code,action='Generating',name=''):
             result=filter_stats(dest,filtering,now,code)
         else:
             result=estimate(req,clock,now,rows,timings(),code,filtering)
+        route=req.get('audio_route')
+        if route in ('yue2','both') and code is None:
+            direct=route=='yue2'
+            base=68 if direct else 82
+            result['percent']=min(base,round(result['percent']*base/(75 if direct else 100)))
+            result['eta']=None
+            with (ROOT/'logs/studio.txt').open('rb') as stream:
+                stream.seek(max(0,stream.seek(0,2)-65536))
+                tail=stream.read().decode('utf8','replace')
+            if 'YuE2 rendering' in tail:
+                steps=re.findall(r'YuE2 synthesis: ([0-9]+)/([0-9]+)',tail.split('YuE2 rendering')[-1])
+                n,total=map(int,steps[-1]) if steps else (0,req.get('yue_steps',16))
+                result.update(phase=2,yue_stage=f'YuE2 · {n}/{total} steps' if n<total else 'YuE2 · Decoding audio',
+                              percent=base+round((98-base)*n/max(1,total)),music_eta=None)
         result['seconds']=max(0,round(now-started))
         result['id']=path.stem[-10:]
         return result

@@ -72,9 +72,10 @@ async def guard(req,call):
 def home():return FileResponse('studio/index.html')
 @app.get('/ui/{file}')
 def asset(file:str):
+    if file=='abcjs.js':return FileResponse(R/'engine/src/web/vendor/abcjs-basic-min.js',media_type='text/javascript')
     if file=='mark.svg':return FileResponse('studio/mark.svg',media_type='image/svg+xml')
     if file=='inter.woff2':return FileResponse('studio/inter.woff2',media_type='font/woff2')
-    check(file in ('app.js','style.css','icons.js','training.js','lab.js'),'Invalid asset')
+    check(file in ('app.js','style.css','icons.js','training.js','lab.js','workbench.js'),'Invalid asset')
     return FileResponse(R/'studio'/file,media_type='text/css' if file.endswith('css') else 'text/javascript')
 class RenameSong(BaseModel):
     id:str
@@ -104,12 +105,69 @@ def file(id:str):
     p=files().get(id)
     check(p,'File not found')
     return FileResponse(p,filename=p.name if p.suffix!='.wav' else None)
+@app.get('/levels')
+def playback_levels(id:str):
+    import numpy as np
+    p=files().get(id)
+    check(p and p.name=='music.wav','Select a Library song')
+    total=count=0
+    with sf.SoundFile(p) as stream:
+        for block in stream.blocks(blocksize=65536,dtype='float32'):
+            total+=float(np.sum(block**2,dtype='float64'))
+            count+=block.size
+    check(count and total>0 and np.isfinite(total),'Cannot match silent or invalid audio')
+    return dict(rms=(total/count)**.5)
+
 @app.get('/audio')
 def audio(n:str,i:int):return FileResponse(music(n,i))
 @app.get('/tracks')
 def tracks(n:str):
     check(library(n).exists(),'Dataset missing')
     return read(library(n))
+class BatchEdit(BaseModel):
+    action:Literal['preview','apply','undo']='preview'
+    language:str=Field(default='',pattern='^([a-z]{2,3})?$')
+    voice:str=Field(default='',max_length=220)
+    append:str=Field(default='',max_length=240)
+    missing:bool=True
+    revision:str=''
+
+@app.post('/batch-edit')
+def batch_edit(n:str,d:BatchEdit):
+    with lock:
+        p=library(n)
+        rows=tracks(n)
+        backup=p.with_name('before-batch.json')
+        def digest(data):
+            return hashlib.sha256(json.dumps(data,sort_keys=True).encode()).hexdigest()
+        if d.action=='undo':
+            check(backup.exists(),'No batch edit to undo')
+            old=read(backup)
+            check(digest(rows)==old['after'],'Dataset changed since that edit')
+            save(p,old['rows'])
+            backup.unlink()
+            return dict(restored=True)
+        changed=[]
+        edited=[]
+        for row in rows:
+            new=dict(row)
+            if row.get('lyrics')!='[Instrumental]':
+                for key,value in [('language',d.language),('vocal_description',d.voice.strip())]:
+                    if value and (not d.missing or not row.get(key)):new[key]=value
+            suffix=d.append.strip()
+            if suffix and not row.get('caption','').endswith(suffix):
+                new['caption']=(row.get('caption','')+' '+suffix).strip()
+                check(len(new['caption'])<=3200,'Caption too long for '+row['name'])
+            if new!=row:
+                changed.append(dict(name=row['name'],fields={k:[row.get(k,''),v] for k,v in new.items() if row.get(k)!=v}))
+            edited.append(new)
+        revision=digest([rows,edited])
+        if d.action=='apply':
+            check(changed and revision==d.revision,'Preview the current changes first')
+            save(backup,dict(rows=rows,after=digest(edited)))
+            save(p,edited)
+        return dict(revision=revision,changes=changed)
+
 @app.post('/create')
 def create(n:str,source:str=''):
     with lock:
@@ -228,7 +286,13 @@ class Train(BaseModel):
     rotate:bool=False
     balance:Literal['off','voice','language']='off'
     modules:Literal['all','attention','mlp']='all'
-    optimizer:Literal['adamw','adam']='adamw'
+    optimizer:Literal['adamw','adam','fused','adamw8bit']='adamw'
+    loss_chunk:Literal[128,256,384]=256
+    reuse_cache:bool=False
+    extended_benchmark:bool=False
+    factorization:Literal['lora','adaptive','loha','lokr','dora']='lora'
+    ema_decay:float=Field(default=0,ge=0,lt=1)
+    loss_target:float=Field(default=0,ge=0,le=30)
     delta:float=Field(default=0,ge=0,le=1)
     dit_delta:float=Field(default=.002,ge=0,le=1)
     sweep:bool=False
@@ -323,6 +387,9 @@ def training_plan(d):
         d.save_every=8
         d.refit=True
     if lm:
+        check(not d.ema_decay or d.factorization=='lora','EMA requires standard LM LoRA.')
+        check(d.optimizer!='adamw8bit' or components.ready()['adam8'],'Install the optional 8-bit optimizer in Settings.')
+        check(d.factorization!='dora' or 'studio_mode' in (R/'engine/acemusic/lora.py').read_text('utf8'),'Run Setup.bat before training DoRA.')
         check(d.trigger.strip(),'Enter a trigger phrase')
         if d.sample_every or d.sample_base or d.sample_end:
             check(d.sample_caption.strip() and d.sample_lyrics.strip(),'Enter a sample description and lyrics or choose instrumental')
@@ -418,7 +485,7 @@ def benchmark(d:Train):
         plans,_=training_plan(d)
         w=R/'logs'/d.name
         w.mkdir()
-        signature=[d.target,d.rank,d.limit,d.accum,d.dit_rank,d.dit_window,d.modules,d.optimizer,d.dit_encoder]
+        signature=[d.target,d.rank,d.limit,d.accum,d.dit_rank,d.dit_window,d.modules,d.optimizer,d.dit_encoder,d.factorization,d.ema_decay,d.loss_target]
         save(w/'request.json',dict(gpu=gpu.get('name',''),signature=signature,items=[dict(config=c,songs=textfit.materialize(rows,w/c['name'])) for c,rows in plans]))
         return start('Benchmark',d.name,w)
 
@@ -534,16 +601,17 @@ def inventory():
             tokenizer=PRESETS.get(cfg.get('tokenizer','flash-audiotok-lm'),'Other'),trigger=cfg.get('trigger',''),
             mp3=[v for v in (0,.5,1.,1.5,'luni') if version_file(p,v,'mp3').name in names],
             filtered=[v for v in (.5,1.,1.5,'luni') if version_file(p,v,'wav').name in names],
-            retake={'state.npz','audio.f32','events.jsonl','settings.json'}<=names))
+            codes='state.npz' in names and bool(settings),retake=(settings or {}).get('dit')!='YuE2' and {'state.npz','audio.f32','events.jsonl','settings.json'}<=names))
     return records
 @app.post('/yue2')
-def render_codes(id:str):
+def render_codes(id:str,steps:int=16):
     with lock:
         p=files().get(id)
         check(p and p.name=='music.wav' and all((p.parent/k).is_file() for k in ('state.npz','settings.json')), 'Select a saved Flash session.')
         check(components.ready()['yue2'],'Install YuE2 in Settings first.')
         check(not queue_state().get('running') and not queue_state().get('pending'),'Wait for queue to finish.')
-        return start('YuE2',p.parent.parent.name,str(p))
+        check(steps in (8,12,16,24,32),'Choose 8, 12, 16, 24 or 32 steps.')
+        return start('YuE2',str(steps),str(p))
 
 @app.get('/adapters')
 def adapters():
@@ -676,6 +744,9 @@ def extract_score(n:str='',i:int=-1,id:str=''):
         return dict(cached=False,**result)
 
 class Render(BaseModel):
+    audio_route:Literal['flash','both','yue2']='flash'
+    yue_steps:Literal[8,12,16,24,32]=16
+    lvw_refine:bool=False
     version_of:str=Field(default='',max_length=500)
     score:str=Field(default='',max_length=64000)
     score_semitones:int=Field(default=0,ge=-12,le=12)
@@ -695,7 +766,7 @@ class Render(BaseModel):
     seed:int=Field(ge=0,le=2147483647)
     sampler:str=Field(pattern='^(midpoint|euler|ab3)$')
     steps:int=Field(ge=1,le=100)
-    cfg_scale:float=Field(ge=1,le=20)
+    cfg_scale:float=Field(default=1,ge=1,le=1)
     temperature:float=Field(ge=.05,le=2)
     top_k:int=Field(ge=1,le=1000)
     top_p:float=Field(gt=0,le=1)
@@ -747,7 +818,31 @@ def retake(req:Retake):
     except ValueError:raise HTTPException(400,'This older session has incompatible generation settings.')
     return queue_renders([song],req.model_dump())
 
-def queue_renders(entries,branch=None):
+class Replay(BaseModel):
+    id:str
+    dit:str=''
+    sampler:Literal['ab3','midpoint','euler']='midpoint'
+    steps:int=Field(default=24,ge=1,le=100)
+    save_mp3:bool=True
+    lvw_refine:bool=False
+
+@app.post('/replay-codes')
+def replay_codes(d:Replay):
+    with lock:
+        p=files().get(d.id)
+        check(p and p.name=='music.wav' and (p.parent/'state.npz').is_file(),'Choose a song with saved Flash codes.')
+        meta=read(p.parent/'settings.json')
+        o=meta['options']
+        data={**o,**o['sampling']['music']}
+        data.update(song_title=(meta.get('song_title') or 'Song')[:89]+' - New render',version_of=d.id,
+                    lm_base=meta.get('lm_base','flash'),scale=0,adapter='',dit=d.dit,lvw_refine=d.lvw_refine,
+                    sampler=d.sampler,steps=d.steps,save_mp3=d.save_mp3,score='',abc=False,
+                    language=o.get('language') or '',keyscale=o.get('keyscale') or '',timesignature=o.get('timesignature') or '')
+        try:song=Render(**data)
+        except ValueError:raise HTTPException(400,'Incompatible source settings.')
+        return queue_renders([song],code_source=d.id)
+
+def queue_renders(entries,branch=None,code_source=''):
     check(1<=len(entries)<=12,'Queue between 1 and 12 songs at once.')
     checked=set()
     for d in entries:
@@ -769,6 +864,13 @@ def queue_renders(entries,branch=None):
             check(not d.version_of or (d.version_of.endswith('/music.wav') and d.version_of in files()),'Unknown version source')
             check(d.lm_base=='flash' or components.ready().get(d.lm_base),'Install the selected King model in Settings first.')
             check(d.lm_base=='flash' or not d.abc,'King models require ABC off.')
+            if d.lvw_refine:
+                check(d.dit=='@lvw' and d.cfg_scale==1 and components.ready()['lvw_head'],'Use LvW with CFG 1 and install its optional correction.')
+            if d.audio_route!='flash':
+                check(components.ready()['yue2'],'Install YuE2 in Settings first.')
+                check(not branch,'Use a new render for YuE2.')
+            if d.audio_route=='yue2':
+                check(not d.dit and not d.hissyfilter,'Direct YuE2 uses no Flash DiT or filter.')
             if d.dit=='@lvw':
                 check(components.ready()['lvw'],'Install LvW in Settings first.')
                 check(d.sampler=='euler' and d.steps==4,'LvW requires 4 Euler steps.')
@@ -782,6 +884,7 @@ def queue_renders(entries,branch=None):
         for d in entries:
             p=R/'logs'/('request-'+uuid.uuid4().hex+'.json')
             payload=dict(d.model_dump(),family=family)
+            if code_source:payload['code_source']=code_source
             if branch:payload['retake']=branch
             save(p,payload)
             item=dict(action='Generating',name=p.stem,request=p.name,title=d.song_title.strip() or 'Untitled song',

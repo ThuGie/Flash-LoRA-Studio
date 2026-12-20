@@ -34,7 +34,7 @@ async function training(){
  <section class="panel stack" id="lmBlock"><div class="between"><h2>Language model</h2><span class="muted">LM LoRA</span></div>
  ${drop('Starting settings','profile',[['compact','Compact · rank 16'],['balanced','Balanced · rank 32'],['capacity','High capacity · rank 64'],['custom','Custom']],'balanced')}
  <div class="fields">${num('Rank','rank',32,1,128)}${num('Alpha','alpha',32,1,256)}${num('Maximum epochs','epochs',30,1,500)}${num('Peak learning rate','lr',.00005,.0000001,.01,'any')}${memoryFields('')}</div>
- ${fold('Training experiments',drop('Target modules','modules',[['all','Attention and MLP'],['attention','Attention only'],['mlp','MLP only']],'all')+select('Optimizer','optimizer',['adamw','adam'])+num('Minimum improvement','delta',0,0,1,.0001)+check('Rotate alternate captions','rotate',false)+check('Search rank and learning rate · 3 trials','sweep',false))}
+ ${fold('Training experiments',drop('Target modules','modules',[['all','Attention and MLP'],['attention','Attention only'],['mlp','MLP only']],'all')+drop('Optimizer','optimizer',[['adamw','AdamW'],['adam','Adam'],['fused','Fused AdamW'],...(state.components?.adam8?[['adamw8bit','8-bit AdamW']]:[])],'adamw')+drop('LM adapter','factorization',[['lora','Standard LoRA'],['adaptive','Adaptive rank · gradient proxy'],['loha','LoHa · factored'],['lokr','LoKr · factored'],['dora','DoRA · Studio only']],'lora')+num('EMA decay · 0 off','ema_decay',0,0,.9999,.0001)+num('Loss target · 0 off','loss_target',0,0,30,.01)+drop('Loss chunk · tokens','loss_chunk',[['128','128'],['256','256'],['384','384']],'256')+check('Reuse CUDA cache between songs','reuse_cache',false)+'<p>Experimental LM options. EMA exports a separate standard LoRA. Adaptive rank uses three initial updates. DoRA needs the patched Studio runtime.</p>'+num('Minimum improvement','delta',0,0,1,.0001)+check('Rotate alternate captions','rotate',false)+check('Search rank and learning rate · 3 trials','sweep',false))}
  ${fold('Optimization and validation',num('Dropout','dropout',.05,0,.99,.01)+num('Gradient accumulation','accum',2,1,64)+num('Maximum tokens','limit',6144,1024,6144)+num('Patience · 0 disables','patience',4,0,500)+select('Schedule','schedule',['cosine','linear','constant'])+num('Warmup fraction','warmup',.05,0,.5,.01)+num('Weight decay','decay',.01,0,1,.001)+num('Gradient clip','clip',1,.01,10,.01)+num('Save every N epochs','save_every',4,1,500)+check('Refit all songs at the best epoch count','refit',true))}
  ${fold('Lyrics, captions and scores',drop('Lyric conditioning','lyrics_mode',[['full','Full lyrics'],['optional','Occasionally omit lyrics'],['omit','Omit lyrics']])+num('Short caption probability','shorten',.25,0,1,.05)+num('Score share (%)','score_share',0,0,100)+'<p class="wide">'+(options.scores?'SheetSage runs locally on the CPU. Zero skips scores. Long or conflicting scores are skipped.':'Install score extraction in Settings to enable musical scores.')+' Long songs may use excerpts without the lyric sheet.</p>')}
  </section>
@@ -54,7 +54,7 @@ async function training(){
  <p id="afterJob"></p></section>
  <section class="panel stack"><h2>Recipe shelf</h2><a href="https://github.com/ThuGie/Flash-LoRA-Studio/tree/main/recipes" target="_blank" rel="noopener">Browse community recipes</a><p>Keep reusable settings in this browser without song text or paths. Share JSON files with other users.</p>
  <select id="recipeList" aria-label="Saved recipes"></select><div class="row"><button id="shelfSave" type="button">Save</button><button id="shelfLoad" type="button">Apply</button><button id="shelfDrop" type="button">Forget</button></div></section>
- <section class="panel stack"><h2>GPU benchmark</h2><p id="advice"></p><button id="applyRec" type="button" hidden>Apply measured settings</button><button type="button" id="measure">${icon('gauge')}Benchmark settings</button><button type="button" id="probeTokens">Compare installed tokenizers</button><p>Compares frozen LM loss on up to three training tracks. View results in Tools → Hardware.</p></section>
+ <section class="panel stack"><h2>GPU benchmark</h2><div id="memoryForecast"></div>${check('Extended LM trials · cache and chunk sizes','extended_benchmark',false)}<p id="advice"></p><button id="applyRec" type="button" hidden>Apply measured settings</button><button type="button" id="measure">${icon('gauge')}Benchmark settings</button><button type="button" id="probeTokens">Compare installed tokenizers</button><p>Compares frozen LM loss on up to three training tracks. View results in Tools → Hardware.</p></section>
  <p>Check model and tokenizer licenses before distribution or commercial use.</p></div>
  </form><dialog id="confirmPlan"><h2>Review queue</h2><div id="previewRuns"></div><div class="row"><button id="backPlan">Back</button><button id="sendPlan" class="primary">Add to queue</button></div></dialog>
  <input id="loadConfig" type="file" accept=".json" hidden>`
@@ -116,14 +116,15 @@ function bindTraining(options){
   $('#split').textContent=tracks?`${train} training · ${held} validation · ${tracks.length-train-held} excluded`:'Checking tracks…'
   $('#jobCount').textContent=list.length+(list.length===1?' job':' jobs')
   $('#jobPlan').innerHTML=list.map(([name,t,r,e],i)=>`<div class="jobRow"><span>${i+1}</span><div><strong>${esc(name)}</strong><p>${t} · Rank ${esc(r)} · Up to ${esc(e)} epochs</p></div></div>`).join('')
-  $('#planFacts').innerHTML=line('Adapter format','LoRA')+(dit?line('Latent encoder',f.dit_encoder.value==='luni'?'Luni':f.dit_encoder.value==='ms2'?'MS2':'AceSpec V2'):'')+line('Disk allowance',required+' GiB')+line('Free now',state.free+' GiB')+line('Audio samples',lm&&!search&&f.samples.checked?'Enabled':'Off')
+  $('#planFacts').innerHTML=line('Adapter format',lm?f.factorization.value.toUpperCase():'LoRA')+(dit?line('Latent encoder',f.dit_encoder.value==='luni'?'Luni':f.dit_encoder.value==='ms2'?'MS2':'AceSpec V2'):'')+line('Disk allowance',required+' GiB')+line('Free now',state.free+' GiB')+line('Audio samples',lm&&!search&&f.samples.checked?'Enabled':'Off')
   $('#planIssues').innerHTML=problems.length?problems.map(esc).join('<br>'):held===0?'Without validation tracks, early stopping and refitting are off.':''
   form.querySelector('[type=submit]').disabled=!!problems.length||!tracks
   $('#afterJob').textContent=state.queue.hold?'Queue on hold. Resume from Monitor.':state.job.action?'Jobs wait for the GPU. '+(state.queue.pending.length+1)+' ahead.':'Jobs run one at a time on this PC.'
   $('#measure').disabled=!train||!keys.length||!!state.job.action||!!state.queue.pending.length
-  const rec=options.benchmark,valid=rec&&rec.gpu===state.gpu.name&&rec.dataset===f.dataset.value&&rec.tokenizer===keys[0]?.id&&JSON.stringify(rec.signature)===JSON.stringify([target,lm?+f.rank.value:32,lm?+f.limit.value:6144,lm?+f.accum.value:2,dit?+f.dit_rank.value:16,dit?+f.dit_window.value:12.8,lm?f.modules.value:'all',lm?f.optimizer.value:'adamw',dit?f.dit_encoder.value:'acespec'])
+  const rec=options.benchmark,valid=rec&&rec.gpu===state.gpu.name&&rec.dataset===f.dataset.value&&rec.tokenizer===keys[0]?.id&&JSON.stringify(rec.signature)===JSON.stringify([target,lm?+f.rank.value:32,lm?+f.limit.value:6144,lm?+f.accum.value:2,dit?+f.dit_rank.value:16,dit?+f.dit_window.value:12.8,lm?f.modules.value:'all',lm?f.optimizer.value:'adamw',dit?f.dit_encoder.value:'acespec',lm?f.factorization.value:'lora',lm?+f.ema_decay.value:0,lm?+f.loss_target.value:0])
   $('#advice').textContent=valid?rec.results.map(x=>x.target+' · '+x.mode+' · '+x.seconds+' s/step · '+x.peak+' GiB').join(' / '):state.job.action==='Benchmark'?'Benchmark running. Results appear here after the trials.':state.last?.action==='Benchmark'&&state.exit?'Benchmark failed. Check Monitor → Process log.':'Tests up to five songs without scores. Uses the first tokenizer and requires an idle GPU. No adapters are saved.'
   $('#applyRec').hidden=!valid
+  memoryForecast(tracks,f,valid?rec:null)
  }
  async function loadTracks(){
   const req=++seq
@@ -139,6 +140,7 @@ function bindTraining(options){
    d[x.name]=x.type==='number'?+x.value:x.type==='checkbox'?x.checked:x.value
   }
   if(!f.sample_instrumental.disabled&&f.sample_instrumental.checked)d.sample_lyrics='[Instrumental]'
+  if(d.loss_chunk!=null)d.loss_chunk=Number(d.loss_chunk)
   return d
  }
  const set=(k,v)=>{const el=f.namedItem(k);if(!el||v==null)return;if(el.type==='checkbox')el.checked=v===true;else el.value=v}
@@ -185,6 +187,7 @@ function bindTraining(options){
   for(const r of options.benchmark.results){
    let prefix=r.target==='DiT'?'dit_':''
    set(prefix+'checkpointing',r.mode);set(prefix+'margin',r.margin)
+   if(!prefix){set('loss_chunk',r.loss_chunk||256);set('reuse_cache',!!r.reuse_cache)}
   }
   dirty=true;paint()
  }

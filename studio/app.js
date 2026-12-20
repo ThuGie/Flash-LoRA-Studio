@@ -494,9 +494,11 @@ function monitor(){
  <div class="detailsGrid">
  <section class="panel"><h2>${icon('cpu')}Hardware</h2><p>${esc(g.name||'GPU unavailable')}</p>${g.total?meter('GPU usage',g.util+'%',g.util)+meter('Video memory',(g.used/1024).toFixed(1)+' / '+g.total/1024+' GiB',100*g.used/g.total)+meter('System RAM',s.ram+'%',s.ram)+line('Temperature',g.temp+' °C')+line('Power draw',Math.round(g.power)+' W'):''}${line('Free disk space',s.free+' GiB')}</section>
  <section class="panel"><div class="between"><h2>Recent updates</h2><span class="muted">Newest first</span></div>${steps.slice(-5).reverse().map(e=>line('Step '+e.step+' · '+(e.time?new Date(e.time*1000).toLocaleTimeString():'Epoch '+e.epoch),e.loss.toFixed(4)+' loss · '+(Number.isFinite(e.seconds)&&e.seconds>0?e.seconds.toFixed(1)+'s':'—'))).join('')}</section>
- <section class="panel"><h2>Run settings</h2>${(s.config.dit_only?line('Target','DiT')+line('Latent encoder',s.config.dit_encoder==='ms2'?'MS2':'AceSpec V2'):line('Trigger',s.config.trigger||'—'))+line('Learning rate',rate?.toExponential(3)||s.config.lr)+(s.config.dit_only?line('Excerpt',s.config.dit_window+' s')+line('Merge strength',s.config.dit_scale):line('Accumulation',s.config.accum||2)+line('Sequence limit',s.config.limit)+line('Gradient norm',last?.norm?.toFixed(4)||'—'))+line('Gradient checkpointing',s.config.checkpointing==='auto'?'Adaptive · '+s.config.margin+' GiB margin':'Full')+(last?.kept!=null?line('Layers kept',Array.isArray(last.kept)?last.kept.map(x=>x[1]).join(' / ')||'—':last.kept):'')+line('Peak allocated',last?.peak!=null?last.peak.toFixed(2)+' GiB':'—')}</section></div>`
+ <section class="panel"><h2>Run settings</h2>${(s.config.dit_only?line('Target','DiT')+line('Latent encoder',s.config.dit_encoder==='ms2'?'MS2':'AceSpec V2'):line('Trigger',s.config.trigger||'—'))+line('Learning rate',rate?.toExponential(3)||s.config.lr)+(s.config.dit_only?line('Excerpt',s.config.dit_window+' s')+line('Merge strength',s.config.dit_scale):line('Accumulation',s.config.accum||2)+line('Sequence limit',s.config.limit)+line('Gradient norm',last?.norm?.toFixed(4)||'—'))+line('Gradient checkpointing',s.config.checkpointing==='auto'?'Adaptive · '+s.config.margin+' GiB margin':'Full')+(last?.kept!=null?line('Layers kept',Array.isArray(last.kept)?last.kept.map(x=>x[1]).join(' / ')||'—':last.kept):'')+line('Recent retries',s.events.filter(e=>e.retry).length)+line('Tokens/s',last?.seconds&&Array.isArray(last.kept)?Math.round(last.kept.reduce((v,k)=>v+Number(k[0]),0)/last.seconds):'—')+line('Peak reserved',last?.reserved!=null?last.reserved.toFixed(2)+' GiB':'—')+line('Peak allocated',last?.peak!=null?last.peak.toFixed(2)+' GiB':'—')}</section></div>`
 
- chart('#stepLoss',[{label:'Loss',color:fin?'#70dfbc':'#ffba64',points:recent.map(e=>[e.step,e.loss])}],'Step','Preparing training data…')
+ let trend
+ const smooth=recent.map(e=>[e.step,trend=trend==null?e.loss:trend*.8+e.loss*.2])
+ chart('#stepLoss',[{label:'Loss',color:fin?'#70dfbc':'#ffba64',points:recent.map(e=>[e.step,e.loss])},...(recent.length>2?[{label:'EMA 0.2',color:'#9c9bff',points:smooth}]:[])],'Step','Preparing training data…')
  chart('#epochLoss',series,'Epoch','Waiting for loss data…')
  icons()
 }
@@ -557,7 +559,7 @@ async function datasets(){
  <input id="filter" type="search" aria-label="Search tracks" placeholder="Search tracks"><div id="songs" class="scroll"></div>
  ${state.captioner?btn('caption','Caption missing tracks','wand-sparkles'):btn('settings','Get auto-captioner','download')}<p>Captions describe sound. Enter lyrics separately. Mark validation tracks as held.</p></div></div><div id="editor"></div></div>`
  trackSizes=[]
- list();editor()
+ list();editor();setupBatch()
  const initial=rows
  const sizes=await api('dataset-size?n='+url(dataset))
  if(rows===initial&&$('#songs')){trackSizes=sizes;list();if(!dirty)showSize(trackSizes[idx])}
@@ -570,7 +572,7 @@ function modelSummary(){
  const lm=adapter.value&&Number(scale.value)>0?adapter.value.split('/').pop().replace(/\.safetensors$/,'')+' × '+scale.value:'Off'
  const fast=dit.value==='@lvw'
  $('#ditNote').textContent=fast?'LvW uses 4 Euler steps. It replaces the merged DiT and keeps your LM LoRA available.':dit.value?'This renderer includes your trained DiT LoRA. You can also select an LM LoRA.':state.components?.lvw?'Choose LvW Music f4 here for a fast preview or a merged DiT for your trained sound.':'Select a trained DiT here or install LvW in Settings for fast previews.'
- $('#modelSummary').innerHTML=line('Base LM',kingNames[lm_base.value]||'Flash')+line('LM LoRA',lm)+line('DiT LoRA',fast?'Off · LvW renderer':dit.value||'Off · Original Flash')
+ $('#modelSummary').innerHTML=line('Base LM',kingNames[lm_base.value]||'Flash')+line('LM LoRA',lm)+line('Renderer',f.elements.audio_route?.value==='yue2'?'YuE2':fast?'Off · LvW renderer':dit.value||'Off · Original Flash')
 }
 document.addEventListener('input',e=>{if(e.target.closest('#render')&&['dit','adapter','scale','lm_base'].includes(e.target.name))modelSummary()})
 function syncRenderer(){
@@ -688,6 +690,7 @@ function coverPanel(v){
  </div></details>`
 }
 function initCovers(){
+ setupStaff()
  const box=$('#covers'),ref=$('#reference'),f=$('#render').elements,note=$('#scoreStatus')
  async function refreshScores(){
   const scores=await api('scores')
@@ -811,6 +814,7 @@ function audition(wav){
  return `<details class="panel"><summary>Compare two songs · A/B</summary><div class="stack">
  <div class="fields"><label>A<select id="trackA">${choices(0)}</select></label><label>B<select id="trackB">${choices(1)}</select></label></div>
  <div class="row"><button type="button" id="playA">Play A</button><button type="button" id="playB">Play B</button><span id="abLabel"></span></div>
+ <div class="row"><button id="blindAB" type="button">Blind A/B</button><button type="button" id="matchAB">Match RMS levels</button><span id="levelNote" class="muted"></span></div>
  <audio id="abPlayer" controls preload="none"></audio></div></details>`
 }
 function updateLists(){
@@ -844,11 +848,39 @@ function setupAudition(){
  },true)
  const player=$('#abPlayer')
  if(!player)return
+ let mapping=null,gains={A:1,B:1},playing=''
+ const controls=$('#trackA').closest('.fields')
+ const reset=()=>{player.pause();playing='';player.removeAttribute('src');player.load();$('#abLabel').textContent=''}
+ $('#blindAB').onclick=()=>{
+  reset()
+  if(mapping){
+   $('#abLabel').textContent=['A','B'].map(k=>k+' = '+$('#track'+mapping[k]).selectedOptions[0].text).join(' · ')
+   mapping=null
+  }else mapping=Math.random()<.5?{A:'A',B:'B'}:{A:'B',B:'A'}
+  controls.hidden=!!mapping
+  $('#blindAB').textContent=mapping?'Reveal tracks':'Blind A/B'
+ }
+ for(const side of ['A','B'])$('#track'+side).onchange=()=>{
+  reset();gains={A:1,B:1};$('#levelNote').textContent=''
+ }
+ $('#matchAB').onclick=async()=>{
+  const tracks=[$('#trackA'),$('#trackB')],keys=tracks.map(t=>t.value)
+  try{
+   const [a,b]=await Promise.all(keys.map(id=>api('levels?id='+id)))
+   if(!player.isConnected||tracks.some((t,i)=>t.value!==keys[i]))return
+   const ref=Math.min(a.rms,b.rms)
+   gains={A:ref/a.rms,B:ref/b.rms}
+   if(playing)player.volume=gains[playing]
+   $('#levelNote').textContent='RMS matched · playback only'
+  }catch(e){toast(e.message,true)}
+ }
  for(const side of ['A','B'])$('#play'+side).onclick=()=>{
-  const t=player.currentTime,choice=$('#track'+side)
+  playing=mapping?.[side]||side
+  const t=player.currentTime,choice=$('#track'+playing)
+  player.volume=gains[playing]
   player.src='/file?id='+choice.value
   player.onloadedmetadata=()=>{player.currentTime=t<player.duration?t:0}
-  $('#abLabel').textContent=side+' · '+choice.selectedOptions[0].text
+  $('#abLabel').textContent=mapping?'Blind '+side:side+' · '+choice.selectedOptions[0].text
   return player.play()
  }
 }
@@ -888,6 +920,7 @@ function generate(){
  ${drop('Base language model','lm_base',bases,draft?.lm_base||'flash')}
  <div class="lmPair">${drop('LM LoRA','adapter',adapterList,selected)}${num('LM strength','scale',draft?.adapter?.scale??1,0,2,.01)}</div>
  <div class="between triggerRow"><p id="triggerInfo">${active?.trigger?'Trigger · '+esc(active.trigger):''}</p><button class="compact" type="button" id="insertTrigger" ${active?.trigger?'':'hidden'}>Insert trigger</button></div>
+ ${routeFields()}
  ${drop('DiT model / merged LoRA','dit',renderers,renderer)}
  <p id="ditNote"></p></section>
  <section class="composePart"><div class="between"><h2>${icon('sliders-horizontal')}Sampling</h2><button class="compact" type="button" id="randomSeed">${icon('shuffle')}New seed</button></div>
@@ -896,7 +929,7 @@ function generate(){
  <div class="sampleGrid">${num('Seed','seed',v.seed??42,0,2147483647)}${select('Sampler','sampler',['midpoint','euler','ab3'],v.sampler)}${num('Steps','steps',v.steps??16,1,100)}</div>
  <details class="advanced"><summary>Advanced sampling</summary><div class="fields">
  ${num('Plan temperature','plan_temp',v.sampling?.plan?.temperature??1,.05,2,.01)}${num('Score temperature','abc_temp',v.sampling?.abc?.temperature??.7,.05,2,.01)}
- ${num('CFG','cfg_scale',v.cfg_scale??1,1,20,.1)}${num('Temperature','temperature',m.temperature??1,.05,2,.01)}${num('Top K','top_k',m.top_k??100,1,1000)}${num('Top P','top_p',m.top_p??.95,.01,1,.01)}${num('Repetition penalty','penalty',m.penalty??1.2,1,2,.01)}${num('Penalty window','window',m.window??50,0,100)}
+ <input name="cfg_scale" type="hidden" value="1">${num('Temperature','temperature',m.temperature??1,.05,2,.01)}${num('Top K','top_k',m.top_k??100,1,1000)}${num('Top P','top_p',m.top_p??.95,.01,1,.01)}${num('Repetition penalty','penalty',m.penalty??1.2,1,2,.01)}${num('Penalty window','window',m.window??50,0,100)}
  </div>${check('Generate ABC score first','abc',v.abc)}<p id="lmNote"></p></details></section>
  <section class="composePart"><h2>${icon('headphones')}Output</h2>
  ${filterOptions().length?drop('Additional filtered copy','hissyfilter',[['0','Off'],...filterOptions().map(x=>[String(x),filterName(x)])],String(draft?.hissyfilter||0)):btn('settings','Get audio filters','download','compact')}
@@ -1003,6 +1036,10 @@ function fitSong(){
 }
 function fOutput(){return $('#render').elements.save_mp3.checked?'WAV + MP3':'WAV'}
 async function queueComposition(d){
+ d.cfg_scale=1;d.yue_steps=Number(d.yue_steps||16)
+ if(d.audio_route==='yue2'){d.dit='';d.hissyfilter=0}
+ if(d.dit!=='@lvw')d.lvw_refine=false
+ if(d.dit!=='@lvw')d.lvw_refine=false
  const {parts,pace,split}=lyricPlan()
  if(d.lm_base!=='flash'&&d.score.trim())throw Error('Switch to Flash to use this score, or clear the score before using King.')
  if(d.lm_base!=='flash'){d.score='';d.score_semitones=d.score_octaves=0}
@@ -1082,7 +1119,7 @@ async function readGeneration(file){
  $('#pace').value=['75','110','160'].includes(d.pace)?d.pace:'110'
  f.elements.steps.disabled=f.elements.sampler.disabled=false
  f.elements.adapter.dispatchEvent(new Event('change',{bubbles:true}))
- syncLyrics();syncKing();syncTakes();updateComposition();dirty=true
+ syncLyrics();syncKing();syncTakes();syncRoute();updateComposition();dirty=true
  toast('Settings imported. Review your song before generating.')
 }
 document.addEventListener('change',async e=>{
@@ -1107,7 +1144,7 @@ function compareAudio(f){
  const buttons=levels.length?`<div class="row versions">${[0,...levels].map(v=>`<button type="button" class="compact" aria-pressed="${v===0}" data-action="listenVersion:${index}-${v}">${v==='luni'?'Luni':v?v.toFixed(1)+'×':'Original'}</button>`).join('')}</div>`:''
  const available=filterOptions().filter(x=>!levels.includes(x))
  return `<div class="stack audition">${buttons}<audio controls preload="none" src="/file?id=${url(f.id)}"></audio>
- <div class="between"><a download="${esc(wavName(f))}" href="/file?id=${url(f.id)}">Save WAV</a><a class="saveMP3" href="/convert?fmt=mp3&id=${url(f.id)}" download>Save MP3</a><a class="saveFlac" href="/convert?fmt=flac&id=${url(f.id)}" download>Save FLAC</a>${f.retake?(state.components?.yue2?btn('yue2:'+index,'Render with YuE2','','compact'):btn('settings','Get YuE2','','compact')):''}${f.retake?btn('retake:'+index,'Retake from playhead','','compact'):''}${f.settings?btn('reuse:'+index,f.settings.yue2_source?'Use Flash settings':'Use settings','copy','compact'):''}</div>
+ <div class="between"><a download="${esc(wavName(f))}" href="/file?id=${url(f.id)}">Save WAV</a><a class="saveMP3" href="/convert?fmt=mp3&id=${url(f.id)}" download>Save MP3</a><a class="saveFlac" href="/convert?fmt=flac&id=${url(f.id)}" download>Save FLAC</a>${f.retake?btn('retake:'+index,'Retake from playhead','','compact'):''}${f.settings?btn('reuse:'+index,f.settings.yue2_source?'Use Flash settings':'Use settings','copy','compact'):''}</div>
  ${filterOptions().length?(available.length?`<div class="row"><label>Audio filter<select aria-label="Filter strength">${available.map(v=>`<option value="${v}" ${v===1?'selected':''}>${filterName(v)}</option>`).join('')}</select></label>${btn('filterWav:'+index,'Create version','audio-lines','compact')}</div>`:''):btn('settings','Get audio filters','download','compact')}</div>`
 }
 let libraryResults=[]
@@ -1127,7 +1164,7 @@ function renderCards(reset){
   if(keep.has(f))continue
   const next=container.children[i]
   const target=next||container
-  target.insertAdjacentHTML(next?'beforebegin':'beforeend',`<div class="panel stack" data-song="${files.indexOf(f)}"><div class="between"><h3 class="file">${esc(songTitle(f)||'Untitled song')}</h3>${f.settings?btn('renameSong:'+files.indexOf(f),'Rename','pencil','compact'):''}<time>${new Date(f.date*1000).toLocaleString()}</time></div><p class="file">${esc(kingNames[f.settings?.lm_base]||'Flash')} · ${f.settings?.adapter?esc(f.settings.adapter.name)+' × '+esc(f.settings.adapter.scale):'No LM LoRA'} · ${esc(f.settings?.yue2_source?'YuE2':f.settings?.dit==='@lvw'?'LvW Music f4':f.settings?.dit||'Original DiT')}</p><p>${esc(f.settings?.options?.caption||'')}</p>${compareAudio(f)}<div class="songTools">${songTools(f,files.indexOf(f))}</div><details class="generationInfo"><summary>${f.settings?.yue2_source?'Source Flash settings and YuE2 details':'Generation settings'}</summary><pre></pre></details></div>`)
+  target.insertAdjacentHTML(next?'beforebegin':'beforeend',`<div class="panel stack" data-song="${files.indexOf(f)}"><div class="between"><h3 class="file">${esc(songTitle(f)||'Untitled song')}</h3>${f.settings?btn('renameSong:'+files.indexOf(f),'Rename','pencil','compact'):''}<time>${new Date(f.date*1000).toLocaleString()}</time></div><p class="file">${esc(kingNames[f.settings?.lm_base]||'Flash')} · ${f.settings?.adapter?esc(f.settings.adapter.name)+' × '+esc(f.settings.adapter.scale):'No LM LoRA'} · ${esc(f.settings?.yue2_source?'YuE2':f.settings?.dit==='@lvw'?'LvW Music f4':f.settings?.dit||'Original DiT')}</p><p>${esc(f.settings?.options?.caption||'')}</p>${compareAudio(f)}${replayBox(f,files.indexOf(f))}<div class="songTools">${songTools(f,files.indexOf(f))}</div><details class="generationInfo"><summary>${f.settings?.yue2_source?'Source Flash settings and YuE2 details':'Generation settings'}</summary><pre></pre></details></div>`)
  }
  const more=$('#moreSongs')
  more.hidden=limit>=libraryResults.length
@@ -1180,11 +1217,13 @@ async function show(next){
  else if(page==='Analyzer')await analysis()
  else if(page==='Training')await training()
  else if(page==='Tools')await labPage()
- else if(page==='Generate'||page==='Library'){;const inventory=await Promise.all([api('files'),api('adapters'),api('lab/music')]);if(page!==next)return;[files,ditFiles,catalog]=inventory;view.innerHTML=page==='Generate'?generate():library();syncLyrics();syncKing();if(page==='Generate')initCovers();else setupAudition()}
+ else if(page==='Generate'||page==='Library'){;const inventory=await Promise.all([api('files'),api('adapters'),api('lab/music')]);if(page!==next)return;[files,ditFiles,catalog]=inventory;view.innerHTML=page==='Generate'?generate():library();syncLyrics();syncKing();if(page==='Generate'){initCovers();setupSections()}else setupAudition()}
  else view.innerHTML=title('Settings','Preferences and optional downloads')+`<div class="grid"><div class="stack">${preferences()}<section class="panel stack"><h2>Monitoring</h2>${select('Refresh interval in seconds','interval',['5','10','30','60'],localStorage.interval||'10')}<p>Closing this page leaves the worker running.</p></section></div><div class="stack"><section class="panel stack"><h2>Optional downloads</h2><p>Install once on this computer. Existing files are reused.</p><div id="tools"></div><p><a href="https://acemusic.ai" target="_blank" rel="noopener">ACE Music</a> v1 Flash · <a href="https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter/blob/main/LICENSE-ACE-Music-v1-Flash" target="_blank" rel="noopener">Community license</a> · Copyright © 2026 TimeDomain, Inc. All Rights Reserved.</p></section><section class="panel stack"><h2>Automatic captions</h2><p>Optional ACE-Step Captioner for Windows. The separate download needs about 7.5 GB on disk. It listens locally to tracks of at least 20 seconds. Existing captions and custom lyrics are preserved.</p><div id="download"></div>${state.captioner?btn('page:Datasets','Open datasets','library'):btn('install','Download captioner','download','primary')}<div id="busy"></div></section><section class="panel"><h2>Local workspace</h2>${line('Engine','ACE Music V1 Flash')+line('Tokenizers',Object.keys(state.presets).length+' supported')+line('Network','Loopback only')+line('Free disk',state.free+' GiB')}<p>Community tokenizer for research, learning and personal projects only.</p></section></div></div>`
  chromeUI();icons();window.scrollTo(0,0)
 }
 const extras={
+ adam8:['8-bit AdamW','Optional bitsandbytes optimizer for LM training. Installation tests an update on this GPU.','400 MB','Training'],
+ lvw_head:['LvW residual correction','Experimental PyTorch correction for LvW f4 only. Select four Euler steps and CFG 1.','3 KB','Generate'],
  yue2:['YuE2 renderer (experimental)','Render saved Flash codes as a separate WAV. Uses the original composition and replaces the Flash DiT. Older GPUs may be very slow.','8.5 GB','Library'],
  luni:['Luni Studio','Use SpecRefiner for high-frequency filtering in Generate or Library, and SpecEncoder for DiT training. Includes pinned model code.','263 MB','Generate'],
  lvw:['LvW Music f4','Optional four-step Euler renderer for faster previews. Replaces the selected DiT.','5.88 GB','Generate'],
@@ -1225,12 +1264,12 @@ function paintRender(){
  box.hidden=!r
  if($('#run'))$('#run').hidden=!state.jobs.length||!!(r&&state.job.action)
  if(!r)return
- const names=['Plan','Music','DiT','Decode',r.filtering?'Filter':'Save']
- const stage=['Preparing song','Generating music','Rendering audio','Decoding waveform',r.filter_running?'Filtering audio':'Saving audio'][r.phase]
+ const names=['Plan','Music',r.yue_stage?'YuE2':'DiT','Decode',r.filtering?'Filter':'Save']
+ const stage=r.yue_stage||['Preparing song','Generating music','Rendering audio','Decoding waveform',r.filter_running?'Filtering audio':'Saving audio'][r.phase]
  const detail=r.failed?'See the process log in Monitor.':r.finished?'Ready to play in Library':r.filter_running?
    (r.chunk_count?r.chunks+' / '+r.chunk_count+' filter windows':'Loading filter'):
    r.phase===1?r.current.toLocaleString()+' / '+r.total.toLocaleString()+' tokens'+(r.rate?' · '+r.rate+' tokens/s':''):
-   r.phase===2?r.steps+' sampling steps · '+r.duration+'s song':r.phase===3?'Converting to stereo audio':r.phase===0?'Loading models and planning the arrangement':'Writing the original WAV'
+   r.yue_stage?'Rendering saved music codes':r.phase===2?r.steps+' sampling steps · '+r.duration+'s song':r.phase===3?'Converting to stereo audio':r.phase===0?'Loading models and planning the arrangement':'Writing the original WAV'
  const eta=r.eta||r.music_eta
  const label=r.eta?(r.filtering&&!r.filter_running?'Original WAV in':'Remaining'):r.music_eta?'Music stage left':'Remaining'
  const end=r.finished||r.failed
@@ -1297,7 +1336,7 @@ function sidebarTask(s){
  }else if(['Generating','Filtering'].includes(action)&&s.render_progress){
   const r=s.render_progress
   pct=r.percent??null
-  detail=['Preparing','Writing music','Rendering audio','Decoding',r.filter_running?'Filtering':'Saving'][r.phase]||'Processing'
+  detail=r.yue_stage||['Preparing','Writing music','Rendering audio','Decoding',r.filter_running?'Filtering':'Saving'][r.phase]||'Processing'
   eta=r.eta
  }else if(action==='YuE2'){
   const m=last.match(/synthesis: (\d+)\/(\d+)/)
@@ -1431,9 +1470,10 @@ document.onclick=async e=>{
   if(resume)await player.play()
   return
  }
+ if(a==='replay')return await replayFlash(+v)
  if(a==='yue2'){
   if(!confirm('Render a separate YuE2 WAV? The saved codes retain the LM LoRA’s influence. YuE2 replaces the Flash DiT and skips its LoRA and filters, so the singer may sound different.'))return
-  await api('yue2?id='+url(files[v].id),{})
+  await api('yue2?id='+url(files[v].id)+'&steps='+($('#synthesis-'+v)?.value||16),{})
   await refresh();await show('Monitor');return
  }
  if(a==='filterWav'){
@@ -1468,7 +1508,7 @@ document.onclick=async e=>{
  if(a==='settings')return show('Settings')
  if(a==='pause'||a==='resume'){await api('control?n='+url(run)+'&action='+a,{});await refresh()}
  if(a==='ditUse'){versionOf='';selectedDit=ditFiles[+v].name;draft=null;return show('Generate')}
- if(a==='use'||a==='reuse'){versionOf=a==='reuse'?files[v].id:'';draft=a==='reuse'?files[v].settings:null;chosen=a==='use'?files[v].id:files.find(f=>f.id.endsWith('/'+draft?.adapter?.name+'.safetensors'))?.id||'base';return show('Generate')}
+ if(a==='use'||a==='reuse'){versionOf=a==='reuse'?files[v].id:'';draft=a==='reuse'?files[v].settings:null;if(draft?.yue2_source)draft={...draft,audio_route:'flash',dit:draft.source_dit||'',lvw_refine:false};chosen=a==='use'?files[v].id:files.find(f=>f.id.endsWith('/'+draft?.adapter?.name+'.safetensors'))?.id||'base';return show('Generate')}
  if(a==='caption'||a==='install'){
   if(a==='install'&&!confirm('Download the optional captioner and its verified Windows runtime? Allow about 7.5 GB.'))return
   if(dirty)return toast('Save the current track first.')

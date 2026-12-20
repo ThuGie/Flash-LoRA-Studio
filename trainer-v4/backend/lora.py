@@ -42,7 +42,7 @@ class Checkpointed(nn.Module):
         return self.inner(hidden_states, *args, **kwargs)
 
 
-def add_lora(model, layout, rank, alpha, dropout, memory=None):
+def add_lora(model, layout, rank, alpha, dropout, memory=None, factory=None):
     """memory: the Checkpointing that chooses which layers are checkpointed; left out, all of them are."""
     params = nn.ParameterDict()
     layers = model.model.layers
@@ -55,6 +55,10 @@ def add_lora(model, layout, rank, alpha, dropout, memory=None):
             except AttributeError:
                 continue
             key = f'{layout[logical]}.{name}'.replace('.', '/')
+            if factory:
+                parent, _, leaf = name.rpartition('.')
+                setattr(inner.get_submodule(parent),leaf,factory(base,key,params,rank,alpha/rank,dropout))
+                continue
             if key + '/A' not in params:
                 A = nn.Parameter(torch.empty(rank, base.in_features, device=base.weight.device, dtype=torch.float32))
                 nn.init.kaiming_uniform_(A, a=math.sqrt(5))
@@ -72,7 +76,7 @@ def add_lora(model, layout, rank, alpha, dropout, memory=None):
 
 def set_training(model, on):
     for m in model.modules():
-        if isinstance(m, LoRALinear):
+        if isinstance(m, LoRALinear) or hasattr(m,'factors') and hasattr(m,'budget'):
             m.train(on)
 
 

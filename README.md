@@ -6,6 +6,12 @@ A local Windows workbench for training **ACE Music v1 Flash** LoRAs. Prepare you
 
 ![Training controls and job preview](docs/training.png)
 
+**Upgrading from an earlier build?** Close Studio and run `Setup.bat` once to update the [official Flash runtime to v0.3.2](https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/tag/v0.3.2). Studio adds local compatibility patches for FP16, the optional LvW correction and Studio DoRA.
+
+## Trying different voices
+
+Keep the same lyrics, seed, base LM and audio renderer while comparing checkpoints. For a renderer comparison, open **Library → Render the same music codes**. This reuses the saved performance. **Generate** offers Flash, YuE2 or both when YuE2 is installed. A Flash DiT adapter applies only to the Flash audio. A single training song can capture its melody and phrasing without reliably preserving the singer’s timbre.
+
 ## What can I train?
 
 | Target | What it changes |

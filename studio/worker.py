@@ -68,13 +68,17 @@ elif action=='Training':
                 execute('.venv','scripts/v4_scores.py',str(w))
                 (scores/'snapshot.done').touch()
         training(w,execute)
-elif action=='YuE2':execute('.infer','studio/yue_render.py',str(w))
+elif action=='YuE2':execute('.infer','studio/yue_render.py',str(w),n if n.isdigit() else '16')
 elif action=='Filtering':
     version=apply_filter(w,n)
     if w.with_suffix('.mp3').is_file():execute('.venv','studio/export_mp3.py',str(version))
 elif action=='Generating':
     execute('.infer','studio/render.py',str(w))
     request=read(w)
+    route=request.get('audio_route','flash')
+    if route in ('yue2','both'):
+        src=next((R/'output/samples'/('studio-'+w.stem[-10:])).glob('*/settings.json')).with_name('music.wav')
+        execute('.infer','studio/yue_render.py',str(src),str(request.get('yue_steps',16)),*(['--direct'] if route=='yue2' else []))
     strength=request.get('hissyfilter',0)
     if strength or request.get('save_mp3'):
         src=next((R/'output/samples'/('studio-'+w.stem[-10:])).glob('*/music.wav'))

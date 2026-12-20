@@ -50,9 +50,13 @@ if v4:
     memory=mm.Checkpointing(len(layout),cfg.get('checkpointing','full'))
 if cfg.get('modules','all')!='all':
     lora.TARGETS=tuple(k for k in lora.TARGETS if k.startswith('mlp.')==(cfg['modules']=='mlp'))
-params=lora.add_lora(model,layout,rank,alpha,cfg.get('dropout',.05),**({'memory':memory} if memory else {}))
+import lm_options
+extras=lm_options.Options(cfg)
+kwargs={'memory':memory} if memory else {}
+if extras.mode!='lora':kwargs['factory']=extras.layer
+params=lora.add_lora(model,layout,rank,alpha,cfg.get('dropout',.05),**kwargs)
 assert all(p.dtype==torch.float32 for p in params.values())
-opt=(torch.optim.Adam if cfg.get('optimizer')=='adam' else torch.optim.AdamW)(params.values(),lr=cfg['lr'],betas=(.9,.99),weight_decay=cfg.get('decay',.01))
+opt=lm_options.optimizer(cfg,params)
 scaler=torch.amp.GradScaler('cuda',init_scale=32)
 sheets={}
 if v4 and cfg.get('score_share'):
@@ -110,14 +114,14 @@ def update(batch,e,limit,force_full=False):
         opt.zero_grad(set_to_none=True)
         losses=[]
         for i in batch:
-            torch.cuda.empty_cache()
+            if not cfg.get('reuse_cache'):torch.cuda.empty_cache()
             ids,kinds=example(i,e,limit)
             heard.append(kinds.count('music')/25)
             if memory:
                 kept.append((len(ids),memory.plan(len(ids),force_full)))
             retry=False
             try:
-                r=t.loss_parts(model,ids,kinds,True,scaler=scaler)
+                r=t.loss_parts(model,ids,kinds,True,scaler=scaler,chunk=cfg.get('loss_chunk',256))
             except torch.OutOfMemoryError:
                 if not memory or not memory.auto or force_full:raise
                 model.loop_injection.write=None
@@ -138,16 +142,18 @@ def update(batch,e,limit,force_full=False):
             if p.grad is not None:p.grad.div_(len(batch))
         norm=torch.nn.utils.clip_grad_norm_(params.values(),cfg.get('clip',1.))
         if torch.isfinite(norm):
+            extras.observe()
             scaler.step(opt)
+            extras.after(params,float(np.mean(losses)))
             scaler.update()
             assert torch.stack([p.isfinite().all() for p in params.values()]).all()
             return np.mean(losses),float(norm)
         scaler.update()
         report(overflow=True,scale=scaler.get_scale())
     raise ArithmeticError('No finite gradients')
-def save(p,e):
+def save(p,e,shadow=False):
     tmp=p.with_suffix('.tmp')
-    lora.save_lora(params,tmp,dict(rank=rank,alpha=alpha,epoch=e,trigger=trigger,tokenizer=kind))
+    lora.save_lora(extras.export(params,shadow),tmp,dict(rank=rank,alpha=alpha,epoch=e,trigger=trigger,tokenizer=kind,studio_mode=extras.mode,ema=shadow))
     tmp.replace(p)
 if phase=='probe':
     lora.set_training(model,False)
@@ -200,6 +206,7 @@ if state.exists():
     data=torch.load(state,map_location='cpu',weights_only=True)
     assert data['key']==key,'Data/config changed. Archive prior checkpoint folder first.'
     params.load_state_dict(data['params'])
+    extras.restore(data.get('extras',{}))
     opt.load_state_dict(data['opt'])
     sched.load_state_dict(data['sched'])
     scaler.load_state_dict(data['scale'])
@@ -215,6 +222,7 @@ for e in range(start_epoch,min(3,epochs) if phase=='pilot' else epochs):
     results=[]
     for j in range(0,len(order),acc):
         then=time.time()
+        opt.param_groups[0]['lr']*=extras.multiplier()
         loss,norm=update(order[j:j+acc],e,cfg['limit'])
         results.append(loss)
         report(draws=len(heard),heard=sum(heard),kept=kept,lr=opt.param_groups[0]['lr'],phase=phase,epoch=e+1,step=sched.last_epoch+1,total=total,loss=loss,norm=norm,seconds=time.time()-then,peak=torch.cuda.max_memory_allocated()/2**30,reserved=torch.cuda.max_memory_reserved()/2**30)
@@ -232,10 +240,11 @@ for e in range(start_epoch,min(3,epochs) if phase=='pilot' else epochs):
     report(epoch=e+1,train=np.mean(results),held=val,best_epoch=best_epoch)
     if (e+1)%cfg.get('save_every',2)==0 or (not custom and e==2) or e+1==epochs:save(folder/f'e{e+1:02}.safetensors',e+1)
     tmp=state.with_suffix('.tmp')
-    torch.save(dict(key=key,params=params.state_dict(),opt=opt.state_dict(),sched=sched.state_dict(),scale=scaler.state_dict(),cpu=torch.get_rng_state(),cuda=torch.cuda.get_rng_state(),progress=(e+1,best,best_epoch)),tmp)
+    torch.save(dict(extras=extras.state(),key=key,params=params.state_dict(),opt=opt.state_dict(),sched=sched.state_dict(),scale=scaler.state_dict(),cpu=torch.get_rng_state(),cuda=torch.cuda.get_rng_state(),progress=(e+1,best,best_epoch)),tmp)
     tmp.replace(state)
     if custom:
         save(out/(work.name+'-latest.safetensors'),e+1)
+        if extras.avg:save(out/(work.name+'-ema.safetensors'),e+1,True)
         interval=cfg.get('sample_every',0)
         if interval and (e+1)%interval==0 and not (e+1==epochs and cfg.get('sample_end') and (final or not held or not cfg['refit'])):
             label=f'{phase}-epoch-{e+1:03}'

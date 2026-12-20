@@ -19,6 +19,14 @@ with tempfile.TemporaryDirectory(dir=s.R/'logs') as tmp, patch.object(s.shutil,'
     assert s.upload('Demo',[a,t])['added']==1
     r=s.tracks('Demo')[0]
     assert s.dataset_size('Demo')[0]['training_caption']=='Low lead. test'
+    preview=s.batch_edit('Demo',s.BatchEdit(voice='Ignored',append='room mic'))
+    assert s.tracks('Demo')==[r] and list(preview['changes'][0]['fields'])==['caption']
+    try:s.batch_edit('Demo',s.BatchEdit(action='apply',append='different',revision=preview['revision']));raise AssertionError()
+    except HTTPException:pass
+    s.batch_edit('Demo',s.BatchEdit(action='apply',append='room mic',revision=preview['revision']))
+    assert s.tracks('Demo')[0]['caption'].endswith('room mic')
+    s.batch_edit('Demo',s.BatchEdit(action='undo'))
+    assert s.tracks('Demo')==[r]
     assert r['language']=='is' and r['vocal_description']=='Low lead'
     assert r['lyrics']=='Völva' and r['bpm']==120
     s.edit('Demo',0,s.Edit(caption='test',lyrics='Example',role='train'))
@@ -90,7 +98,7 @@ with tempfile.TemporaryDirectory(dir=s.R/'logs') as tmp, patch.object(s.shutil,'
     d.dit_encoder='ms2'
     flags=s.components.ready()
     song=s.Render(caption='Folk',lyrics='Example',duration=30,scale=1,seed=1,sampler='midpoint',
-                  steps=24,cfg_scale=2,temperature=1,top_k=50,top_p=.9,penalty=1,window=50,abc=False)
+                  steps=24,cfg_scale=1,temperature=1,top_k=50,top_p=.9,penalty=1,window=50,abc=False)
     assert song.lm_base=='flash'
     for overrides in [dict(score_semitones=1),dict(score='K:C',lm_base='king-balance')]:
         try:s.render(song.model_copy(update=overrides));raise AssertionError('Invalid cover accepted')

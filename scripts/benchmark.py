@@ -9,7 +9,7 @@ def save(p,d):
     tmp.replace(p)
 
 def trial(root,target,cfg,songs,mode,margin):
-    folder=root/(target+'-'+mode+'-'+str(margin))
+    folder=root/(target+'-'+mode+'-'+str(margin)+'-'+str(cfg.get('loss_chunk',256))+'-'+str(int(cfg.get('reuse_cache',False))))
     folder.mkdir()
     env=os.environ.copy()
     if target=='LM':
@@ -32,7 +32,7 @@ def trial(root,target,cfg,songs,mode,margin):
     if not times or any(e.get('retry') or e.get('overflow') for e in events):raise RuntimeError('No stable timing')
     loss=[e['loss'] for e in steps]
     if not all(math.isfinite(x) for x in times+loss):raise RuntimeError('Nonfinite results')
-    return dict(target=target,mode=mode,margin=margin,seconds=round(statistics.mean(times),3),peak=round(max(e['peak'] for e in steps),2),loss=loss)
+    return dict(target=target,mode=mode,margin=margin,loss_chunk=cfg.get('loss_chunk',256),reuse_cache=cfg.get('reuse_cache',False),median=statistics.median(times),slowest=max(times),reserved=max(e.get('reserved',0) for e in steps),seconds=round(statistics.mean(times),3),peak=round(max(e['peak'] for e in steps),2),loss=loss)
 
 def choose(rows):
     if not rows or rows[0]['mode']!='full':raise ValueError('Missing full baseline')
@@ -55,6 +55,14 @@ def run(root):
             except Exception as exc:
                 print('Trial failed',target,mode,exc,flush=True)
                 if mode=='full':raise RuntimeError('Baseline failed. Check trial.log and lower the rank or sequence limit.') from exc
+        if target=='LM' and cfg.get('extended_benchmark'):
+            winner=choose(measured)
+            for chunk,reuse in [(256,True),(128,True),(384,True),(256,False)]:
+                if (chunk,reuse)==(cfg.get('loss_chunk',256),cfg.get('reuse_cache',False)):continue
+                if chunk==384 and winner['reserved']>winner['peak']+2:continue
+                try:
+                    measured.append(trial(root,target,dict(cfg,loss_chunk=chunk,reuse_cache=reuse),songs,winner['mode'],winner['margin']))
+                except Exception as exc:print('Rejected LM trial',chunk,reuse,exc,flush=True)
         save(root/(target+'.json'),measured)
         results.append(choose(measured))
     save(ROOT/'logs/recommendation.json',dict(results=results,gpu=request['gpu'],dataset=cfg['dataset'],tokenizer=cfg['tokenizer'],signature=request['signature']))

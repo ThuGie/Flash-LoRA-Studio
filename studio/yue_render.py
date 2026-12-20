@@ -57,7 +57,7 @@ def read_codes(src):
     return codes, meta['options']
 
 
-def render(src):
+def render(src, steps=16, direct=False):
     sys.path.insert(0, str(LIB))
     import numpy as np
     import torch
@@ -69,6 +69,7 @@ def render(src):
     if src == '--check':
         return
     src = Path(src)
+    if steps not in (8, 12, 16, 24, 32):raise ValueError('Unsupported synthesis steps')
     codes, options = read_codes(src)
     seed = int(options.get('seed') or 0) % (2**63)
     request = SongRequest(options.get('caption') or '', options.get('lyrics') or '', cot='off', seed=seed)
@@ -76,7 +77,7 @@ def render(src):
     device = 'cuda' if gpu else 'cpu'
     print('YuE2 rendering', len(codes), 'Flash codes on', device, flush=True)
     with YuE2Pipeline(MODEL, MODEL/'vae', device=device, memory_budget_gib=11,
-                      offload_ar=gpu, generation_config=GenerationConfig(ode_steps=16)) as pipe:
+                      offload_ar=gpu, generation_config=GenerationConfig(ode_steps=steps)) as pipe:
         prefix = token_prefixes(request, pipe.tokenizer, [])
         # The pipeline defaults to full-length CUDA attention, even on GPUs
         # without fused BF16 kernels. Tile queries without cutting song context.
@@ -95,16 +96,24 @@ def render(src):
     if pcm.ndim != 2 or pcm.shape[1] != 2 or abs(len(pcm)-len(codes)*1920)>1920 or not np.isfinite(pcm).all() or not pcm.any():
         raise ValueError('Invalid YuE2 audio')
     out = ROOT / 'output/samples' / ('yue2-' + uuid.uuid4().hex[:12]) / 'render'
-    out.mkdir(parents=True)
+    if direct:out=src.parent
+    else:out.mkdir(parents=True)
     original = json.loads((src.parent/'settings.json').read_text('utf8'))
     settings = dict(original, song_title=(original.get('song_title') or src.parent.parent.name)+' - YuE2',
-                    yue2_source=src.relative_to(ROOT).as_posix(), yue2_steps=16, save_mp3=False,
+                    yue2_source=src.relative_to(ROOT).as_posix(), yue2_steps=steps, save_mp3=bool((direct or original.get('audio_route')=='both') and original.get('save_mp3')),
                     source_dit=original.get('dit') or '', dit='YuE2')
-    (out/'settings.json').write_text(json.dumps(settings), 'utf8')
+    if direct:
+        settings.update(yue2_source='embedded', song_title=original['song_title'],audio_route='yue2')
+    else:
+        settings.update(audio_route='yue2',version_of=src.relative_to(ROOT).as_posix())
+    (out/'settings.tmp').write_text(json.dumps(settings), 'utf8')
+    (out/'settings.tmp').replace(out/'settings.json')
     sf.write(out/'writing.wav', pcm, 48000, subtype='PCM_24')
     (out/'writing.wav').rename(out/'music.wav')
+    if not direct and original.get('audio_route')=='both' and original.get('save_mp3'):
+        subprocess.run([str(ROOT/'.venv/Scripts/python.exe'),str(ROOT/'studio/export_mp3.py'),str(out/'music.wav')],check=True)
     print('Saved', settings['song_title'])
 
 
 if __name__ == '__main__':
-    render(sys.argv[1])
+    render(sys.argv[1], int(sys.argv[2]) if len(sys.argv)>2 else 16, '--direct' in sys.argv)
