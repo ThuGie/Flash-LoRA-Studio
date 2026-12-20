@@ -8,6 +8,10 @@ This project currently publishes changes on [main](https://github.com/ThuGie/Fla
 
 ## 2026-12-20
 
+### YuE2 Library labels · [`861848c`](https://github.com/ThuGie/Flash-LoRA-Studio/commit/861848c78a8f0be0131b81faf18e8690709c0851)
+
+- Store YuE2 as the renderer and retain the original DiT separately for Use Flash settings. Older YuE2 copies still display correctly.
+
 ### YuE2 memory fix · [`2cfd108`](https://github.com/ThuGie/Flash-LoRA-Studio/commit/2cfd1086a1983b624495db13ac54c0f577a73e89)
 
 - Process attention queries in blocks and offload unused output weights. Verified a 3,996-code render through all 16 synthesis steps and stereo decoding on an 11 GB RTX 2080 Ti.
