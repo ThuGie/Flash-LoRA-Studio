@@ -30,7 +30,14 @@ def normalized(row):
     lyrics=clean(row['lyrics'])
     caption=clean(row['caption'])
     vocal=clean(row.get('vocal_description',''))
-    if vocal and lyrics!='[Instrumental]':caption=vocal.rstrip('.')+'. '+caption
+    if vocal and lyrics!='[Instrumental]':
+        # A saved training snapshot may already have the voice prefix.
+        prefix=vocal.rstrip('.')
+        if prefix:
+            pattern=r'^'+re.escape(prefix)+r'(?:\.(?:\s+|$)|$)'
+            while re.match(pattern,caption,re.I):
+                caption=re.sub(pattern,'',caption,count=1,flags=re.I)
+            caption=(prefix+'. '+caption).rstrip()
     return dict(row,lyrics=lyrics,caption=caption)
 
 def measure(row,trigger='',language='en'):

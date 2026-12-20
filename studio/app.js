@@ -33,7 +33,7 @@ const fieldHelp={
  omit_oversize:'If a lyric sheet exceeds the selected model’s text limit and has no usable timing, train that recording with a vocal placeholder. Other songs keep their lyrics. This never edits your dataset.',
  textFit:'Counts include Flash headings and metadata. LM totals here exclude the run trigger. The training preview checks the exact target and trigger.',
  interval:'How often Studio checks local job status. During generation, progress refreshes every three seconds.',
- vocal_description:'Describe the vocal tone and who sings each part. Leave this empty for an instrumental.',
+ vocal_description:'Studio adds this before the caption during training. Describe tone and who sings each part here, once. Leave blank for instrumentals.',
  dataset:'Pick a local collection of tracks. The training preview shows the selected split.',
  name:'The run name identifies its checkpoints and output files. Use a new name for each run.',
  n:'Give your new dataset a unique local name.',
@@ -67,7 +67,7 @@ const fieldHelp={
  bpm:'Tempo in beats per minute. For example, 120 means two beats per second.',
  timesignature:'The beat grouping in each bar, such as 4/4 for four quarter-note beats.',
  keyscale:'The musical key and scale, such as B minor or C major.',
- language:'Choose the language of the lyrics to guide pronunciation.',
+ language:'Use one primary language code such as en or no. For bilingual songs, also name both languages in the caption.',
  tokenizer:'Converts training recordings into music tokens. Compare multiple tokenizers to train separate adapters from the same dataset.',
  trigger:'A phrase associated with the learned sound. Use the same phrase in your generation description.',
  profile:'Applies a starting set of LM training values. Higher ranks use more memory and can learn more detail, including unwanted details.',
@@ -483,6 +483,12 @@ function tooLong(m){return m&&(m.chars>4096||m.prompt>512||m.lyric>2048)}
 function showSize(m){
  const box=$('#textFit')
  if(!box||!m)return
+ const preview=$('#captionPreview')
+ if(preview){
+  preview.hidden=!m.training_caption
+  preview.querySelector('summary').textContent='Combined caption before trigger · '+Array.from(m.training_caption||'').length+' characters'
+  preview.querySelector('p').textContent=m.training_caption||''
+ }
  box.innerHTML=`<div class="between"><strong>${helpLabel('Training text','textFit')}</strong><span class="${tooLong(m)?'key':'muted'}">${tooLong(m)?'Check limits':'Before trigger'}</span></div>
  <div class="sizeGrid">${[['LM characters',m.chars,4096],['DiT prompt tokens',m.prompt,512],['DiT lyric tokens',m.lyric,2048]].map(([label,v,max])=>`<div><span>${label}</span><strong class="${v>max?'key':''}">${v} / ${max}</strong></div>`).join('')}</div>
  ${tooLong(m)?'<p>Review line timings in Analyzer for automatic clips. Shorten descriptions above the DiT prompt limit.</p>':''}`
@@ -511,7 +517,7 @@ function editor(){
  ${select('Split','role',['train','held','exclude'],s.role)}${input('BPM','bpm',s.bpm??'','min=1 max=500','number')}
  ${input('Key','keyscale',s.keyscale)}${input('Beats per bar','timesignature',s.timesignature)}
  ${input('Language code','language',s.language,'placeholder="e.g. no"') }${check('Instrumental','instrumental',s.lyrics==='[Instrumental]')}
- <div class="wide">${input('Vocal description · optional','vocal_description',s.vocal_description||'','maxlength="220" placeholder="e.g. low male verse, clear female chorus"')}<p>Prepended to the training caption for vocal tracks. Use the same words when generating.</p></div>${area('Description','caption',s.caption,5)}${area('Lyrics · keep section labels','lyrics',s.lyrics==='[Instrumental]'?'':s.lyrics,9)}</div><div id="textFit" aria-live="polite"></div><div class="between"><span class="muted">Original files are preserved</span>${submit('Save track','check')}</div></form>`:'<div class="panel">Import audio to begin editing.</div>'
+ <div class="wide">${input('Vocal description · optional','vocal_description',s.vocal_description||'','maxlength="220" placeholder="e.g. low male verse, clear female chorus"')}<p>Prepended to the training caption for vocal tracks. Use the same words when generating.</p></div>${area('Description','caption',s.caption,5)}${area('Lyrics · keep section labels','lyrics',s.lyrics==='[Instrumental]'?'':s.lyrics,9)}</div><details id="captionPreview" hidden><summary></summary><p class="file"></p></details><div id="textFit" aria-live="polite"></div><div class="between"><span class="muted">Original files are preserved</span>${submit('Save track','check')}</div></form>`:'<div class="panel">Import audio to begin editing.</div>'
  syncLyrics();syncKing();icons();showSize(trackSizes[idx])
 }
 function syncLyrics(){const c=$('[name=instrumental]');if(c){$('[name=lyrics]').disabled=c.checked;if($('[name=vocal_description]'))$('[name=vocal_description]').disabled=c.checked}}

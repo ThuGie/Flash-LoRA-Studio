@@ -132,14 +132,18 @@ class Edit(BaseModel):
 class TextSize(Edit):
     duration:float=Field(default=60,gt=0)
 
+def training_preview(row):
+    cleaned=textfit.normalized(row)
+    return dict(textfit.measure(cleaned),training_caption=cleaned['caption'])
+
 @app.post('/text-size')
 def text_size(d:TextSize):
-    try:return textfit.measure(textfit.normalized(d.model_dump()))
+    try:return training_preview(d.model_dump())
     except ValueError as exc:raise HTTPException(400,str(exc)) from exc
 
 @app.get('/dataset-size')
 def dataset_size(n:str):
-    try:return [textfit.measure(textfit.normalized(row)) for row in tracks(n)]
+    try:return [training_preview(row) for row in tracks(n)]
     except ValueError as exc:raise HTTPException(400,str(exc)) from exc
 
 @app.post('/edit')
@@ -177,7 +181,11 @@ def upload(n:str,files:list[UploadFile]):
                 caption=texts.get(key+'.caption',d.get('caption',''))
                 lyrics=texts.get(key+'.lyrics',ly if sep else ('' if 'caption' in d else raw))
                 if d.get('is_instrumental','').lower()=='true':lyrics='[Instrumental]'
-                rows.append(dict(name=src.stem,path=str(p),duration=info.duration,sha256=h.hexdigest(),caption=caption.strip(),lyrics=lyrics.strip(),bpm=int(float(d['bpm'])) if d.get('bpm') else None,keyscale=d.get('key',''),language=d.get('language',''),timesignature=d.get('signature','').split('/')[0],role='train'))
+                voice=d.get('vocal_description','')
+                language=d.get('language','').lower()
+                if lyrics.strip()=='[Instrumental]':voice=language=''
+                if len(voice)>220:raise ValueError('Vocal description exceeds 220 characters')
+                rows.append(dict(name=src.stem,path=str(p),duration=info.duration,sha256=h.hexdigest(),caption=caption.strip(),lyrics=lyrics.strip(),bpm=int(float(d['bpm'])) if d.get('bpm') else None,keyscale=d.get('key',''),language=language,vocal_description=voice,timesignature=d.get('signature','').split('/')[0],role='train'))
                 added.append(src.name)
             except Exception as e:
                 skipped.append(src.name+' · '+str(e))

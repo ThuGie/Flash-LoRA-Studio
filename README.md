@@ -39,6 +39,28 @@ Switch between **Beginner** and **Advanced** in the header. Switching hides or r
 - **Tools** has validation and exposure reports, a dataset audit, an LM adapter mixer, queue scheduling, hardware tests, storage cleanup and revision checks.
 - **Library** supports favorites, ratings, playlists, related versions and a player that stays open while navigating.
 
+## Preparing Flash captions
+
+Describe the sound you can hear. Put the voice description in its own field and Studio adds it before the caption for training. Expand **Combined caption before trigger** to review the resulting text. Give each song a primary language code. For a bilingual track, mention both languages in the caption and keep the lyrics in their original languages. Use **Tools → Dataset audit** to review missing labels and unbracketed headings.
+
+A matching UTF-8 text file such as `Harbor.txt` alongside `Harbor.wav` can include these fields.
+
+```text
+caption: Acoustic folk duet with a steady frame drum and bowed strings.
+language: en
+vocal_description: Airy female verses with a low male response in the chorus.
+bpm: 108
+key: D minor
+signature: 4/4
+lyrics:
+[Verse 1]
+Take the path above the harbor
+[Chorus]
+Leave a lantern by the gate
+```
+
+See the [Flash prompting guide](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/main/docs/PROMPTING.md) for more examples.
+
 ## Long training lyrics
 
 **Datasets** shows the LM character count and DiT token counts. **Review queue** checks the selected targets, trigger and sequence length. Studio removes extra whitespace in the training copy. New DiT runs use up to 512 prompt and 2,048 lyric tokens. Longer inputs may need more GPU memory.

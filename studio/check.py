@@ -15,9 +15,11 @@ with tempfile.TemporaryDirectory(dir=s.R/'logs') as tmp, patch.object(s.shutil,'
         f.setnchannels(1);f.setsampwidth(2);f.setframerate(8000);f.writeframes(bytes(11*8000*2))
     b.seek(0)
     a=UploadFile(b,filename='Þór.wav')
-    t=UploadFile(io.BytesIO('caption: test\nbpm: 120\nlyrics:\nVölva'.encode()),filename='Þór.txt')
+    t=UploadFile(io.BytesIO('caption: test\nbpm: 120\nlanguage: IS\nvocal_description: Low lead\nlyrics:\nVölva'.encode()),filename='Þór.txt')
     assert s.upload('Demo',[a,t])['added']==1
     r=s.tracks('Demo')[0]
+    assert s.dataset_size('Demo')[0]['training_caption']=='Low lead. test'
+    assert r['language']=='is' and r['vocal_description']=='Low lead'
     assert r['lyrics']=='Völva' and r['bpm']==120
     s.edit('Demo',0,s.Edit(caption='test',lyrics='Example',role='train'))
     assert s.music('Demo',0).exists()
@@ -206,3 +208,9 @@ with tempfile.TemporaryDirectory(dir=s.R/'logs') as tmp, patch.object(s.shutil,'
     assert 'Test' not in s.jobs() and sample.exists() and track.exists() and not cfg.exists()
     assert not s.queue_state()['history']
 print('Dataset, edit, copy, validation, concurrency and snapshot tests passed')
+
+voice_row=dict(lyrics='[Verse]\nFirst line',caption='Low lead. Low lead. Folk.',vocal_description='Low lead.')
+normalized=s.textfit.normalized(voice_row)
+assert normalized['caption']=='Low lead. Folk.'
+assert s.textfit.normalized(normalized)==normalized
+assert s.textfit.normalized(dict(voice_row,lyrics='[Instrumental]',caption='Folk.'))['caption']=='Folk.'

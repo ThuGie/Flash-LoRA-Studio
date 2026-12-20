@@ -36,7 +36,16 @@ def audit(rows):
         if r['sha256'] in seen:flags.append('duplicate')
         seen.add(r['sha256'])
         if not r.get('caption','').strip():flags.append('no caption')
-        if not r.get('lyrics','').strip():flags.append('no lyrics')
+        lyrics=r.get('lyrics','').strip()
+        if not lyrics:flags.append('no lyrics')
+        elif lyrics!='[Instrumental]':
+            language=r.get('language','').strip()
+            if not language:flags.append('missing language code')
+            elif not re.fullmatch('[a-z]{2,3}',language) or language=='zxx':flags.append('check language code')
+            if not r.get('vocal_description','').strip() and voice=='unknown':
+                flags.append('review vocal description')
+            if re.search(r'(?im)^[ \t]*(?:verse(?: +\d+)?|(?:pre[- ]?|post[- ]?|final )?chorus|bridge|intro|outro)[ \t]*$',lyrics):
+                flags.append('use brackets for section headings')
         try:
             a,b,d,hits=boundaries(r['path'])
             if not b:flags.append('near silent')
