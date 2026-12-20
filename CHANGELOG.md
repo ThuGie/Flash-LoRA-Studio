@@ -8,6 +8,12 @@ This project currently publishes changes on [main](https://github.com/ThuGie/Fla
 
 ## 2026-12-20
 
+### Flash dataset captions · [`46ae46e`](https://github.com/ThuGie/Flash-LoRA-Studio/commit/46ae46e4b11b7c7ea65db44592bd3c50f913e067)
+
+- Preview the combined caption in Datasets as you edit. Remove repeated voice prefixes from training copies.
+- Read vocal_description from matching text files. Check language codes, missing voice cues and unbracketed lyric headings in Dataset audit.
+- Added a bilingual labeling tip, a sample text file and regression tests.
+
 ### YuE2 Library labels · [`861848c`](https://github.com/ThuGie/Flash-LoRA-Studio/commit/861848c78a8f0be0131b81faf18e8690709c0851)
 
 - Store YuE2 as the renderer and retain the original DiT separately for Use Flash settings. Older YuE2 copies still display correctly.
