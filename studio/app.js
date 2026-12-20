@@ -826,7 +826,7 @@ function setupAudition(){
 function generate(){
  const v=draft?.options||{},m=v.sampling?.music||{},ad=files.filter(f=>f.id.endsWith('safetensors'))
  const selected=chosen||'',active=ad.find(x=>x.id===selected),instrumental=v.lyrics==='[Instrumental]'
- const renderer=draft?.dit??selectedDit
+ const renderer=draft?.source_dit??draft?.dit??selectedDit
  const renderers=[['','Original Flash DiT']]
  if(state.components?.lvw||renderer==='@lvw')renderers.push(['@lvw','LvW Music f4 · 4 Euler steps'])
  for(const name of state.dit_models||[])renderers.push([name,name])
@@ -1097,7 +1097,7 @@ function renderCards(reset){
   if(keep.has(f))continue
   const next=container.children[i]
   const target=next||container
-  target.insertAdjacentHTML(next?'beforebegin':'beforeend',`<div class="panel stack" data-song="${files.indexOf(f)}"><div class="between"><h3 class="file">${esc(songTitle(f)||'Untitled song')}</h3>${f.settings?btn('renameSong:'+files.indexOf(f),'Rename','pencil','compact'):''}<time>${new Date(f.date*1000).toLocaleString()}</time></div><p class="file">${esc(kingNames[f.settings?.lm_base]||'Flash')} · ${f.settings?.adapter?esc(f.settings.adapter.name)+' × '+esc(f.settings.adapter.scale):'No LM LoRA'} · ${esc(f.settings?.yue2_source?'YuE2 from saved codes (no Flash DiT LoRA)':f.settings?.dit==='@lvw'?'LvW Music f4':f.settings?.dit||'Original DiT')}</p><p>${esc(f.settings?.options?.caption||'')}</p>${compareAudio(f)}<div class="songTools">${songTools(f,files.indexOf(f))}</div><details class="generationInfo"><summary>${f.settings?.yue2_source?'Source Flash settings and YuE2 details':'Generation settings'}</summary><pre></pre></details></div>`)
+  target.insertAdjacentHTML(next?'beforebegin':'beforeend',`<div class="panel stack" data-song="${files.indexOf(f)}"><div class="between"><h3 class="file">${esc(songTitle(f)||'Untitled song')}</h3>${f.settings?btn('renameSong:'+files.indexOf(f),'Rename','pencil','compact'):''}<time>${new Date(f.date*1000).toLocaleString()}</time></div><p class="file">${esc(kingNames[f.settings?.lm_base]||'Flash')} · ${f.settings?.adapter?esc(f.settings.adapter.name)+' × '+esc(f.settings.adapter.scale):'No LM LoRA'} · ${esc(f.settings?.yue2_source?'YuE2':f.settings?.dit==='@lvw'?'LvW Music f4':f.settings?.dit||'Original DiT')}</p><p>${esc(f.settings?.options?.caption||'')}</p>${compareAudio(f)}<div class="songTools">${songTools(f,files.indexOf(f))}</div><details class="generationInfo"><summary>${f.settings?.yue2_source?'Source Flash settings and YuE2 details':'Generation settings'}</summary><pre></pre></details></div>`)
  }
  const more=$('#moreSongs')
  more.hidden=limit>=libraryResults.length

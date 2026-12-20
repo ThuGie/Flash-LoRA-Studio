@@ -98,7 +98,8 @@ def render(src):
     out.mkdir(parents=True)
     original = json.loads((src.parent/'settings.json').read_text('utf8'))
     settings = dict(original, song_title=(original.get('song_title') or src.parent.parent.name)+' - YuE2',
-                    yue2_source=src.relative_to(ROOT).as_posix(), yue2_steps=16, save_mp3=False)
+                    yue2_source=src.relative_to(ROOT).as_posix(), yue2_steps=16, save_mp3=False,
+                    source_dit=original.get('dit') or '', dit='YuE2')
     (out/'settings.json').write_text(json.dumps(settings), 'utf8')
     sf.write(out/'writing.wav', pcm, 48000, subtype='PCM_24')
     (out/'writing.wav').rename(out/'music.wav')
