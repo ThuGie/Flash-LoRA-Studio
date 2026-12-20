@@ -8,6 +8,20 @@ This project currently publishes changes on [main](https://github.com/ThuGie/Fla
 
 ## 2026-12-20
 
+### Flash 0.3.2 and Studio workbench · [`311da4e`](https://github.com/ThuGie/Flash-LoRA-Studio/commit/311da4e6763467765f82e09af017acfc4cbaf3e6)
+
+**Upgrade** Close Studio and run `Setup.bat` once. The installer pins [Flash v0.3.2](https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/tag/v0.3.2) and applies the Studio integration patches. Keep a backup of local engine edits.
+
+- **Generate** Choose Flash, direct YuE2 or both. Direct YuE2 skips the Flash audio model. Pick 8, 12, 16, 24 or 32 synthesis steps. Flash guidance is fixed at the supported value of 1 so an invalid value cannot waste an LM pass.
+- **Library** Render another copy from a saved Flash session, compare randomized A/B tracks and match playback levels. Original audio stays unchanged. MP3 export applies to both outputs.
+- **Song editor** Arrange sections, review prompt length and conflicting voice directions, preview ABC notation offline and export the staff as SVG. Use supported ABC headers to populate arrangement settings.
+- **Datasets** Preview language, vocal description and caption changes for the whole dataset. Undo the latest batch while the dataset is unchanged. Instrumental tracks skip voice and language updates.
+- **Training** Added optional fused and 8-bit AdamW, EMA exports for standard LM LoRA, experimental loss-based LR adjustment and gradient-based rank selection. Factored LoHa and LoKr export LoRA matrices. DoRA requires the Studio PyTorch loader. These are experimental options with no promised quality gain.
+- **Hardware** Extended LM benchmarks compare cache reuse and loss chunks with loss checks. The training screen reports measured memory for matching trials. Settings offers optional optimizer and LvW correction downloads.
+- **Monitor** Added a smoothed curve alongside raw loss, recent retry count, throughput, peak reserved memory and YuE2 synthesis progress.
+- **Maintenance** Included the workbench JavaScript in the release, separated retake and code replay paths, tested adapter export and reload, and refreshed demo screenshots.
+
+
 ### Training elapsed time · [`d241024`](https://github.com/ThuGie/Flash-LoRA-Studio/commit/d241024a4e7cc712927b8c3c4f27d1d11fe150d2)
 
 - Monitor shows a live hours, minutes and seconds timer beside the remaining phase estimate. The clock includes training and refit, uses saved timestamps after reload and stops for historical runs.
