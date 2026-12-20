@@ -8,6 +8,10 @@ This project currently publishes changes on [main](https://github.com/ThuGie/Fla
 
 ## 2026-12-20
 
+### Training elapsed time · [`d241024`](https://github.com/ThuGie/Flash-LoRA-Studio/commit/d241024a4e7cc712927b8c3c4f27d1d11fe150d2)
+
+- Monitor shows a live hours, minutes and seconds timer beside the remaining phase estimate. The clock includes training and refit, uses saved timestamps after reload and stops for historical runs.
+
 ### Sidebar task progress · [`cfb3227`](https://github.com/ThuGie/Flash-LoRA-Studio/commit/cfb3227a4a6214101a67652b8b0ce228f8d2803c)
 
 - Follow the active task above GPU usage from any desktop page. Select the card to open Monitor → Live.
