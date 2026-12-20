@@ -1244,6 +1244,58 @@ function installBanner(){
   '<progress aria-label="Installing"></progress>'
  box.innerHTML='<strong>Installing '+esc(label)+'</strong><div class="file">'+esc(stage)+'</div>'+bar
 }
+function sidebarTask(s){
+ const {action,name}=s.job
+ if(!action)return ''
+ const lines=(s.log||'').trim().split(/\r?\n/)
+ const last=lines.at(-1)||''
+ let label=action,detail='In progress',pct=null,eta=0
+ const ratio=(n,total,unit)=>{
+  if(total>0&&n>=0){
+   pct=100*n/total
+   detail=n+' / '+total+' '+unit
+  }
+ }
+ if(action==='Training'||action==='External run'){
+  const events=s.selected===name?s.events:lines.flatMap(l=>{try{return [JSON.parse(l)]}catch{return []}})
+  const step=events.findLast(e=>e?.step&&e.total)
+  const tok=events.findLast(e=>e?.event==='tokenize')
+  if(last.includes('pipeline |'))detail='Rendering sample'
+  else if(step){
+   label=step.phase==='final'?'Final refit':'Training'
+   ratio(step.step,step.total,'steps')
+   if(step.epoch)detail='Epoch '+step.epoch+' · '+detail
+   if(step.step===step.total)detail='Finishing phase'
+  }else if(tok&&tok.i<tok.n){
+   label='Tokenizing';ratio(tok.i,tok.n,'tracks')
+  }else detail=events.findLast(e=>e?.event==='stage')?.message||'Preparing training'
+  if(tok?.i===tok?.n&&tok&&!step)detail='Preparing training'
+ }else if(['Generating','Filtering'].includes(action)&&s.render_progress){
+  const r=s.render_progress
+  pct=r.percent??null
+  detail=['Preparing','Writing music','Rendering audio','Decoding',r.filter_running?'Filtering':'Saving'][r.phase]||'Processing'
+  eta=r.eta
+ }else if(action==='YuE2'){
+  const m=last.match(/synthesis: (\d+)\/(\d+)/)
+  if(m)ratio(+m[1],+m[2],'synthesis steps')
+  else detail=last.includes('Decoding')?'Decoding audio':'Preparing audio'
+ }else if(action==='Separating'&&s.stem_progress?.length){
+  pct=s.stem_progress[0].percent;detail='Separating vocals'
+ }else if(action==='Installing'){
+  detail=extras[name]?.[0]||name
+  if(last.startsWith('INSTALL_PROGRESS ')){
+   try{const p=JSON.parse(last.slice(17));detail=p.stage;if(p.total)pct=100*p.done/p.total}catch{}
+  }
+ }else if(action==='Download'){
+  pct=s.download;detail='Captioner'
+ }
+ const value=Number.isFinite(pct)?Math.max(0,Math.min(100,pct)):null
+ return `<button type="button" id="sidebarTask" data-action="liveTask" title="${esc(s.queue?.running?.title||name)} · Open live monitor">
+ <span class="between"><b>${esc(label)}</b><b>${value===null?'':value>0&&value<1?'&lt;1%':Math.floor(value)+'%'}</b></span>
+ <progress max="100" ${value===null?'':'value="'+value+'"'}></progress>
+ <span>${esc(detail)}${eta>0?' · ~'+time(eta):''}</span></button>`
+}
+
 function chromeUI(){
  installBanner()
  modelTick()
@@ -1252,7 +1304,7 @@ function chromeUI(){
  toolCards()
  if($('#stemProgress'))$('#stemProgress').innerHTML=(state.stem_progress||[]).map(r=>'<div class="panel"><h2>'+esc(r.track)+' · Processing</h2>'+meter(r.model==='roformer'?'BS-RoFormer 1297':'HDemucs',r.device.toUpperCase()+' · '+r.percent+'%',r.percent)+'<p>Listen below once this export finishes.</p></div>').join('')
  let g=state.gpu,a=state.job.action
- $('#device').innerHTML=`<span class="good dot">Local GPU</span><strong>${esc(g.name?.replace('NVIDIA GeForce ','')||'Detecting…')}</strong>${g.total?meter('VRAM',(g.used/1024).toFixed(1)+' / '+g.total/1024+' GiB',100*g.used/g.total):''}`
+ $('#device').innerHTML=sidebarTask(state)+`<span class="good dot">Local GPU</span><strong>${esc(g.name?.replace('NVIDIA GeForce ','')||'Detecting…')}</strong>${g.total?meter('VRAM',(g.used/1024).toFixed(1)+' / '+g.total/1024+' GiB',100*g.used/g.total):''}`
  $('#connection').textContent=a?(a==='External run'?'Batch job':a)+' · '+(state.queue.running?.title||state.job.name):state.exit?'Last job failed':'Local · Ready'
  $('#connection').style.color=!a&&state.exit?'var(--bad)':''
  if($('#log'))$('#log').textContent=state.log
@@ -1384,6 +1436,7 @@ document.onclick=async e=>{
   return refresh()
  }
  if(a==='hold'){await api('queue?hold='+v,{});return refresh()}
+  if(a==='liveTask'){monitorTab='live';return show('Monitor')}
   if(a==='page')return show(v)
  if(a==='refresh')return show(page)
  if(a==='new')$('#create').hidden=!$('#create').hidden
