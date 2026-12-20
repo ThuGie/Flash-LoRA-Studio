@@ -1,0 +1,29 @@
+{
+  "kind": "training",
+  "version": 1,
+  "settings": {
+    "target": "lm",
+    "tokenizers": [
+      "flash-audiotok-lm"
+    ],
+    "dropout": 0.05,
+    "samples": false,
+    "optimizer": "adamw",
+    "schedule": "cosine",
+    "warmup": 0.05,
+    "modules": "all",
+    "balance": "off",
+    "sweep": false,
+    "trim": true,
+    "rotate": true,
+    "refit": true,
+    "rank": 64,
+    "alpha": 64,
+    "epochs": 40,
+    "lr": 5e-05,
+    "accum": 2,
+    "limit": 6144,
+    "patience": 4,
+    "save_every": 8
+  }
+}

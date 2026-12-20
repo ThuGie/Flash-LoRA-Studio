@@ -1,6 +1,6 @@
 const $=q=>document.querySelector(q),view=$('#view'),esc=s=>String(s??'').replace(/[&<>"']/g,x=>'&#'+x.charCodeAt(0)+';'),url=encodeURIComponent,icon=n=>`<i data-lucide="${n}"></i>`
-const nav={Monitor:'activity',Datasets:'library',Stems:'split',Analyzer:'scan-line',Training:'sliders-horizontal',Generate:'audio-lines',Library:'folder-open',Settings:'settings-2'}
-let ditFiles=[],selectedDit=''
+const nav={Monitor:'activity',Datasets:'library',Stems:'split',Analyzer:'scan-line',Training:'sliders-horizontal',Generate:'audio-lines',Library:'folder-open',Tools:'gauge',Settings:'settings-2'}
+let ditFiles=[],selectedDit='',versionOf=''
 let page='Monitor',state,run='',dataset='',rows=[],idx=0,files=[],toastId,dirty=false,chosen='',draft=null
 function toast(s,bad=false){let t=$('#toast');t.hidden=false;t.className=bad?'bad':'';t.textContent=s;clearTimeout(toastId);toastId=setTimeout(()=>t.hidden=true,7000)}
 async function api(path,body){
@@ -14,6 +14,15 @@ const btn=(a,t,i='',cl='')=>`<button type="button" class="${cl}" data-action="${
 const title=(t,p='',a='')=>`<div class="title"><div><h1>${esc(t)}</h1><p>${esc(p)}</p></div><div class="row">${a}</div></div>`
 const line=(a,b)=>`<div class="line between"><span class="muted">${a}</span><span>${esc(b)}</span></div>`
 const fieldHelp={
+ trim:'Trim quiet edges below about −50 dB from training copies only. Leave 350 ms of padding. Aligned clips keep their reviewed timing.',
+ rotate:'Cycle through alternate LM descriptions saved in Tools → Dataset audit. The audio tokenizer still uses the primary caption.',
+ balance:'Repeat tracks or windows in smaller groups until every group has equal exposure. Unknown counts as its own group.',
+ modules:'All adapts attention and MLP. A subset reduces trainable parameters. Mix only adapters with matching modules.',
+ optimizer:'AdamW uses decoupled weight decay. Adam uses coupled weight decay.',
+ delta:'Minimum drop in validation loss to replace the LM best checkpoint and reset patience.',
+ dit_delta:'Minimum improvement for the DiT patience counter.',
+ sweep:'Three short LM trials on one tokenizer. Compare validation loss at the original rate, half rate and an alternate rank.',
+ reserve:'Pause before starting the next job if disk space drops below this limit.',
  score:'Paste ABC with a K: header and complete bars. A supplied score takes priority over automatic score writing.',
  score_semitones:'Move the whole score and chords up or down. Clear the arrangement key to follow the shifted score.',
  score_octaves:'Shift the vocal line in compatible multi-voice scores. This does not select a singer.',
@@ -731,13 +740,22 @@ function audition(wav){
  <div class="row"><button type="button" id="playA">Play A</button><button type="button" id="playB">Play B</button><span id="abLabel"></span></div>
  <audio id="abPlayer" controls preload="none"></audio></div></details>`
 }
+function updateLists(){
+ const select=$('#playlistPick'),prev=select.value
+ select.innerHTML=labChoices([['','All playlists'],...named([...new Set(Object.values(catalog).map(x=>x.playlist).filter(Boolean))].sort())],prev)
+}
 function setupAudition(){
+ updateLists()
+ $('#playlistPick').onchange=()=>$('#findSong').dispatchEvent(new Event('input'))
+ $('#playListNow').onclick=playList
+ $('#favoritesOnly').onchange=()=>$('#findSong').dispatchEvent(new Event('input'))
  $('#findSong').oninput=e=>{
   const q=e.target.value.trim().toLowerCase()
   let count=0
   for(const card of document.querySelectorAll('[data-song]')){
    const f=files[+card.dataset.song],s=f.settings||{}
-   const hit=[songTitle(f),s.options?.caption,s.options?.lyrics,s.adapter?.name,s.dit,s.lm_base].join(' ').toLowerCase().includes(q)
+   const m=catalog[f.id]||{}
+   const hit=(!$('#playlistPick').value||m.playlist===$('#playlistPick').value)&&(!$('#favoritesOnly').checked||m.favorite)&&[m.tags,m.playlist,songTitle(f),s.options?.caption,s.options?.lyrics,s.adapter?.name,s.dit,s.lm_base].join(' ').toLowerCase().includes(q)
    card.hidden=!hit
    if(hit)count++
   }
@@ -908,6 +926,7 @@ async function queueComposition(d){
  if(d.lm_base!=='flash'&&d.score.trim())throw Error('Switch to Flash to use this score, or clear the score before using King.')
  if(d.lm_base!=='flash'){d.score='';d.score_semitones=d.score_octaves=0}
  if(!split){
+  if(versionOf)d.version_of=versionOf
   const jobs=takes(d)
   if(jobs.length===1)return api('render',jobs[0])
   if(!confirm('Queue '+jobs.length+' renders?\n'+jobs.map(x=>x.song_title+' · seed '+x.seed).join('\n')))return null
@@ -1012,7 +1031,7 @@ function compareAudio(f){
 }
 function library(){
  let wav=files.filter(f=>f.id.endsWith('.wav')),ad=files.filter(f=>f.id.endsWith('.safetensors'))
- return title('Library','Local samples and adapters',btn('refresh','Refresh','refresh-cw'))+audition(wav)+`<div class="grid"><div class="stack"><h2 id="sampleTotal">Samples · ${wav.length}</h2><label>Search songs<input id="findSong" type="search" placeholder="Title, style, lyrics or adapter"></label>${wav.map(f=>`<div class="panel stack" data-song="${files.indexOf(f)}"><div class="between"><h3 class="file">${esc(songTitle(f)||'Untitled song')}</h3>${f.settings?btn('renameSong:'+files.indexOf(f),'Rename','pencil','compact'):''}<time>${new Date(f.date*1000).toLocaleString()}</time></div><p class="file">${esc(kingNames[f.settings?.lm_base]||'Flash')} · ${f.settings?.adapter?esc(f.settings.adapter.name)+' × '+esc(f.settings.adapter.scale):'No LM LoRA'} · ${esc(f.settings?.dit==='@lvw'?'LvW Music f4':f.settings?.dit||'Original DiT')}</p><p>${esc(f.settings?.options?.caption||'')}</p>${compareAudio(f)}<details><summary>Generation settings</summary><pre>${esc(JSON.stringify(f.settings,null,2))}</pre></details></div>`).join('')}</div>
+ return title('Library','Local samples and adapters',btn('refresh','Refresh','refresh-cw'))+audition(wav)+`<div class="grid"><div class="stack"><h2 id="sampleTotal">Samples · ${wav.length}</h2><div class="row"><select id="playlistPick" aria-label="Playlist"></select><button type="button" id="playListNow">Play results</button></div><label class="row"><input type="checkbox" id="favoritesOnly">Favorites only</label><label>Search songs<input id="findSong" type="search" placeholder="Song, lyrics, tags, playlist or adapter"></label>${wav.map(f=>`<div class="panel stack" data-song="${files.indexOf(f)}"><div class="between"><h3 class="file">${esc(songTitle(f)||'Untitled song')}</h3>${f.settings?btn('renameSong:'+files.indexOf(f),'Rename','pencil','compact'):''}<time>${new Date(f.date*1000).toLocaleString()}</time></div><p class="file">${esc(kingNames[f.settings?.lm_base]||'Flash')} · ${f.settings?.adapter?esc(f.settings.adapter.name)+' × '+esc(f.settings.adapter.scale):'No LM LoRA'} · ${esc(f.settings?.dit==='@lvw'?'LvW Music f4':f.settings?.dit||'Original DiT')}</p><p>${esc(f.settings?.options?.caption||'')}</p>${compareAudio(f)}<div class="songTools">${songTools(f,files.indexOf(f))}</div><details><summary>Generation settings</summary><pre>${esc(JSON.stringify(f.settings,null,2))}</pre></details></div>`).join('')}</div>
  <section class="panel"><h2>DiT adapters · ${ditFiles.length}</h2>${ditFiles.map((a,i)=>`<div class="line"><strong class="file">${esc(a.name)}</strong><p>${esc(a.tokenizer)} · ${a.merged?'Merged at '+a.scale:'Weights only'}</p><div class="between"><a href="/dit-file?id=${url(a.id)}">Download</a>${a.merged?btn('ditUse:'+i,'Use renderer','play','compact'):''}</div></div>`).join('')}<h2>LM adapters · ${ad.length}</h2>${ad.map(f=>`<div class="line"><div class="file">${esc(f.id)}<p>${esc(f.tokenizer)} · ${(f.size/1048576).toFixed(1)} MiB · ${new Date(f.date*1000).toLocaleDateString()}</p></div><div class="between pad"><a href="/file?id=${url(f.id)}">Download</a>${btn('use:'+files.indexOf(f),'Generate','play','compact')}</div></div>`).join('')}</section></div>`
 }
 
@@ -1054,7 +1073,8 @@ async function show(next){
  else if(page==='Analyzer'&&state.components?.analysis===false)view.innerHTML=title(extras.analysis[0],extras.analysis[1],btn('settings','Install in Settings','download','primary'))
  else if(page==='Analyzer')await analysis()
  else if(page==='Training')await training()
- else if(page==='Generate'||page==='Library'){;[files,ditFiles]=await Promise.all([api('files'),api('adapters')]);view.innerHTML=page==='Generate'?generate():library();syncLyrics();syncKing();if(page==='Generate')initCovers();else setupAudition()}
+ else if(page==='Tools')await labPage()
+ else if(page==='Generate'||page==='Library'){;[files,ditFiles,catalog]=await Promise.all([api('files'),api('adapters'),api('lab/music')]);view.innerHTML=page==='Generate'?generate():library();syncLyrics();syncKing();if(page==='Generate')initCovers();else setupAudition()}
  else view.innerHTML=title('Settings','Installed components and local preferences')+`<div class="grid"><div class="stack"><section class="panel stack"><h2>Optional downloads</h2><p>Install once on this computer. Existing files are reused.</p><div id="tools"></div><p><a href="https://acemusic.ai" target="_blank" rel="noopener">ACE Music</a> v1 Flash · <a href="https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter/blob/main/LICENSE-ACE-Music-v1-Flash" target="_blank" rel="noopener">Community license</a> · Copyright © 2026 TimeDomain, Inc. All Rights Reserved.</p></section><section class="panel stack"><h2>Automatic captions</h2><p>Optional ACE-Step Captioner for Windows. The separate download needs about 7.5 GB on disk. It listens locally to tracks of at least 20 seconds. Existing captions and custom lyrics are preserved.</p><div id="download"></div>${state.captioner?btn('page:Datasets','Open datasets','library'):btn('install','Download captioner','download','primary')}<div id="busy"></div></section><section class="panel"><h2>Local workspace</h2>${line('Engine','ACE Music V1 Flash')+line('Tokenizers',Object.keys(state.presets).length+' supported')+line('Network','Loopback only')+line('Free disk',state.free+' GiB')}<p>Community tokenizer for research, learning and personal projects only.</p></section></div><section class="panel stack"><h2>Monitoring</h2>${select('Refresh interval in seconds','interval',['5','10','30','60'],localStorage.interval||'10')}<p>Refreshes measurements locally. Closing this page leaves the worker running.</p></section></div>`
  chromeUI();icons();window.scrollTo(0,0)
 }
@@ -1119,6 +1139,7 @@ function paintRender(){
  ${end?'':`<p class="renderHint">${r.filter_running?'Based on processed audio windows.':r.calibrated?'Estimated from local renders and live progress.':'Overall progress is approximate. Full timing becomes available after a completed render.'}${r.filtering&&!r.filter_running?' Hissyfilter runs after the original WAV.':''}</p>`}</section>`
 }
 function chromeUI(){
+ modeButton();persistentPlayer()
  paintRender()
  toolCards()
  if($('#stemProgress'))$('#stemProgress').innerHTML=(state.stem_progress||[]).map(r=>'<div class="panel"><h2>'+esc(r.track)+' · Processing</h2>'+meter(r.model==='roformer'?'BS-RoFormer 1297':'HDemucs',r.device.toUpperCase()+' · '+r.percent+'%',r.percent)+'<p>Listen below once this export finishes.</p></div>').join('')
@@ -1172,6 +1193,7 @@ document.onclick=async e=>{
  }
  const b=e.target.closest('[data-action]');if(!b)return
  const [a,v]=b.dataset.action.split(':')
+ if(['pinMusic','starMusic','saveMusic'].includes(a))return musicAction(a,+v,b)
  if(a==='retake'){
   const file=files[v],player=b.closest('.audition').querySelector('audio')
   const seconds=Math.floor(player.currentTime*10)/10
@@ -1184,6 +1206,7 @@ document.onclick=async e=>{
   finally{b.disabled=false}
   return
  }
+ if(a==='manageQueue'){labTab='Queue';return show('Tools')}
  if(a==='renameSong'){
   const f=files[v],name=prompt('Song title',songTitle(f))
   if(name===null)return
@@ -1239,8 +1262,8 @@ document.onclick=async e=>{
  if(a==='song'){if(dirty&&!confirm('Discard unsaved edits?'))return;idx=+v;dirty=false;list();editor()}
  if(a==='settings')return show('Settings')
  if(a==='pause'||a==='resume'){await api('control?n='+url(run)+'&action='+a,{});await refresh()}
- if(a==='ditUse'){selectedDit=ditFiles[+v].name;draft=null;return show('Generate')}
- if(a==='use'||a==='reuse'){draft=a==='reuse'?files[v].settings:null;chosen=a==='use'?files[v].id:files.find(f=>f.id.endsWith('/'+draft?.adapter?.name+'.safetensors'))?.id||'base';return show('Generate')}
+ if(a==='ditUse'){versionOf='';selectedDit=ditFiles[+v].name;draft=null;return show('Generate')}
+ if(a==='use'||a==='reuse'){versionOf=a==='reuse'?files[v].id:'';draft=a==='reuse'?files[v].settings:null;chosen=a==='use'?files[v].id:files.find(f=>f.id.endsWith('/'+draft?.adapter?.name+'.safetensors'))?.id||'base';return show('Generate')}
  if(a==='caption'||a==='install'){
   if(a==='install'&&!confirm('Download the optional captioner and its verified Windows runtime? Allow about 7.5 GB.'))return
   if(dirty)return toast('Save the current track first.')
@@ -1320,7 +1343,9 @@ function queueCard(s){
   const actions=song&&index>=0&&j.request?`<div class="row">${index?btn('queueUp:'+j.request,'Move up','arrow-up','compact'):''}${btn('queueRemove:'+j.request,'Remove','x','compact')}</div>`:''
   return `<div class="queueItem ${kind}"><span>${esc(badge)}</span><div><strong>${esc(j.title||j.name)}</strong><p>${meta.map(esc).join(' · ')}</p></div>${actions}</div>`
  }
- return `<section class="panel gpuQueue"><div class="between"><h2>GPU queue</h2><div class="row"><span class="key">${summary} · ${n} waiting</span>${q.hold||live||n?btn('hold:'+!q.hold,q.hold?'Resume queue':'Hold next job',q.hold?'play':'pause','compact'):''}</div></div>
+ return `<section class="panel gpuQueue"><div class="between"><h2>GPU queue</h2><div class="row"><button type="button" class="compact" data-action="manageQueue">Manage jobs</button><span class="key">${summary} · ${n} waiting</span>${q.hold||live||n?btn('hold:'+!q.hold,q.hold?'Resume queue':'Hold next job',q.hold?'play':'pause','compact'):''}</div></div>
+ ${q.shutdown_at?'<p>Shutdown scheduled for '+labTime(q.shutdown_at)+'. Open Manage jobs to cancel.</p>':''}
+ ${q.reason?'<p>'+esc(q.reason)+'</p>':''}
  ${q.hold?'<p>New jobs are on hold. Any active job will finish.</p>':''}
  ${live?row(live,'Now','active'):''}
  ${q.pending.map((j,i)=>row(j,i?String(i+1):'Next','waiting',i)).join('')}

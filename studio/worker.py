@@ -18,6 +18,16 @@ def apply_filter(src,level):
     return target
 if action=='Installing':execute('.venv','studio/components.py',n)
 elif action=='Scoring':execute('.venv','scripts/v4_scores.py',str(w))
+elif action=='Tokenizing':
+    spec=read(w/'probe.json')
+    os.environ['FLASH_RUN']=str(w)
+    cfg=w/'configs'/spec['config']
+    results=[]
+    for key in spec['keys']:
+        cfg.write_text(json.dumps(dict(read(cfg),tokenizer=key)),'utf8')
+        execute('.venv','scripts/'+spec['config'].replace('.json','.py').replace('training.py','train_lm.py'),'probe')
+        results.append(read(w/'result.json'))
+        (R/'logs/token-results.json').write_text(json.dumps(dict(run=w.name,results=results)),'utf8')
 elif action=='Benchmark':execute('.venv','scripts/benchmark.py',str(w))
 elif action=='Analyzing':
     execute('.venv','studio/analyze.py',str(w))

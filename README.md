@@ -25,6 +25,14 @@ Test machine — Windows 11, RTX 2080 Ti (11 GB), 32 GB RAM. Allow **50 GB free*
 
 Existing installations should rerun **Setup.bat** after updating to install the Studio tokenizer dependencies.
 
+## Studio tools
+
+Switch between **Beginner** and **Expert** in the header. Switching hides or reveals controls and retains their values.
+
+- **Training** has a recipe shelf, optional silence trimming, caption rotation, balanced sampling and three short LM trials. [Browse recipes](recipes/) or [read the training guide](docs/studio-tools.md).
+- **Tools** has validation and exposure reports, a dataset audit, an LM adapter mixer, queue scheduling, hardware tests, storage cleanup and revision checks.
+- **Library** supports favorites, ratings, playlists, related versions and a player that stays open while navigating.
+
 ## Long training lyrics
 
 **Datasets** shows the LM character count and DiT token counts. **Review queue** checks the selected targets, trigger and sequence length. Studio removes extra whitespace in the training copy. New DiT runs use up to 512 prompt and 2,048 lyric tokens. Longer inputs may need more GPU memory.

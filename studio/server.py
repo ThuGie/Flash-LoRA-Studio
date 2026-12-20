@@ -12,6 +12,7 @@ sys.path.insert(0,str(R/'trainer-v4'))
 from backend import captioner,paths
 import tempfile
 from starlette.background import BackgroundTask
+import lab,recipes
 import components,render_progress
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 lock=threading.RLock()
@@ -41,7 +42,7 @@ def folder(n):
     check(n in jobs(),'Unknown run')
     return J/n
 def files():
-    paths=[*J.glob('*/output/*.safetensors'),*J.glob('*/checkpoints/*/*.safetensors'),*R.glob('output/samples/*/*/music.wav')]
+    paths=[*R.glob('output/mixes/*.safetensors'),*J.glob('*/output/*.safetensors'),*J.glob('*/checkpoints/*/*.safetensors'),*R.glob('output/samples/*/*/music.wav')]
     return {str(p.relative_to(R).as_posix()):p for p in sorted(paths,key=lambda p:-p.stat().st_mtime)}
 def events(w):
     f=w/'logs/events.jsonl'
@@ -73,7 +74,7 @@ def home():return FileResponse('studio/index.html')
 def asset(file:str):
     if file=='mark.svg':return FileResponse('studio/mark.svg',media_type='image/svg+xml')
     if file=='inter.woff2':return FileResponse('studio/inter.woff2',media_type='font/woff2')
-    check(file in ('app.js','style.css','icons.js','training.js'),'Invalid asset')
+    check(file in ('app.js','style.css','icons.js','training.js','lab.js'),'Invalid asset')
     return FileResponse(R/'studio'/file,media_type='text/css' if file.endswith('css') else 'text/javascript')
 class RenameSong(BaseModel):
     id:str
@@ -215,6 +216,14 @@ def start(action,n,path=''):
 PRESETS={'flash-audiotok-lm':'HoppouAI LM','flash-audiotok-v1':'HoppouAI v1','wannabe-v3':'Wannabe V3'}
 SUFFIX={'flash-audiotok-lm':'LM','flash-audiotok-v1':'FlashV1','wannabe-v3':'WannabeV3'}
 class Train(BaseModel):
+    trim:bool=False
+    rotate:bool=False
+    balance:Literal['off','voice','language']='off'
+    modules:Literal['all','attention','mlp']='all'
+    optimizer:Literal['adamw','adam']='adamw'
+    delta:float=Field(default=0,ge=0,le=1)
+    dit_delta:float=Field(default=.002,ge=0,le=1)
+    sweep:bool=False
     omit_oversize:bool=False
     target:str=Field(default='',pattern='^(lm|dit|both)?$')
     tokenizers:list[str]|None=None
@@ -249,7 +258,7 @@ class Train(BaseModel):
     accum:int=Field(default=2,ge=1,le=64)
     seed:int=Field(default=42,ge=0,le=2147483647)
     limit:int=Field(default=6144,ge=1024,le=6144)
-    patience:int=Field(default=4,ge=1,le=500)
+    patience:int=Field(default=4,ge=0,le=500)
     refit:bool=True
     sample_base:bool=False
     sample_end:bool=False
@@ -289,6 +298,7 @@ def training_plan(d):
     check(not lm or not d.score_share or opt['scores'],'Install score extraction in Settings first.')
     check(len(d.name)<=43 and name(d.name),'Choose a unique run name up to 43 characters')
     if d.target or d.score_share or dit:d.v4=True
+    if d.sweep:d.sample_every=0;d.sample_base=d.sample_end=d.sample_use_dit=False
     if d.hq:
         d.rank=d.alpha=64 if d.v4 else 32
         d.lr=.00005
@@ -321,21 +331,37 @@ def training_plan(d):
     try:
         timing=textfit.reviewed(library(d.dataset).parent,analysis_dir(d.dataset),tracks(d.dataset))
         rows,notes=textfit.prepare(rows,timing,d,lm,dit)
+        recipes.prepare(rows,d,notes)
+        for row in rows:
+            for caption in row.get('variants',[])[1:] if lm else []:
+                m=textfit.measure(dict(row,caption=caption),d.trigger,d.dit_language)
+                check(m['chars']<=4096 and m['lm']+260<d.limit,'Alternative caption too long for '+row['name'])
     except ValueError as exc:
         raise HTTPException(400,str(exc)) from exc
     clip_size=sum(row['duration']*48000*8 for row in rows if 'clip_start' in row)
     required=5+len(keys)*((7 if d.dit_merge else 1) if dit else 0)+len(keys)*(4 if lm else 0)
-    required+=int((clip_size*len(keys)*(int(lm)+int(dit))+2**30-1)//2**30)
+    required+=int((clip_size*(3 if d.sweep else 1)*len(keys)*(int(lm)+int(dit))+2**30-1)//2**30)
     check(shutil.disk_usage(R).free>required*2**30,f'Allow {required} GiB free for this queue')
     plans=[]
     for k in keys:
         a=d.name+('-'+SUFFIX[k] if len(keys)>1 else '')
-        common=dict(d.model_dump(),text_notes=notes,full_conditioning=True,tokenizer=k,tokenizers=None,add_dit=dit,target=target,trigger=d.trigger.strip())
+        common=dict(d.model_dump(),gpu_at_start=gpu.get('name','Unknown'),text_notes=notes,full_conditioning=True,tokenizer=k,tokenizers=None,add_dit=dit,target=target,trigger=d.trigger.strip())
         if dit:
             config=dict(common,name=a+'-DiT',dit_only=True,rank=d.dit_rank,alpha=d.dit_alpha or d.dit_rank,lr=d.dit_lr,epochs=d.dit_epochs,checkpointing=d.dit_checkpointing,margin=d.dit_margin,refit=False,score_share=0,sample_end=False,sample_every=0,sample_base=False,trigger='')
             plans.append((config,[dict(s,language=s.get('language') or d.dit_language) for s in rows]))
         if lm:
             plans.append((dict(common,name=a,dit_only=False,sample_dit=a+'-DiT' if d.sample_use_dit else ''),rows))
+    if d.sweep:
+        check(lm and not dit and len(keys)==1 and len(d.name)<=37,'Search requires one LM tokenizer and a name up to 37 characters.')
+        check(any(r['role']=='held' for r in rows),'Reserve a validation track for comparable trials.')
+        # Up to three epochs, best/latest, resume and temporary optimizer state.
+        ranks=2*d.rank+(2*d.rank if d.rank<=64 else d.rank//2)
+        required+=max(0,(ranks*40_000_000+2**30-1)//2**30-4)
+        check(shutil.disk_usage(R).free>required*2**30,f'Allow {required} GiB free for trials')
+        base=plans[0][0]
+        plans=[(dict(base,name=d.name+'-T'+str(i),rank=r,alpha=r,lr=lr,epochs=min(3,d.epochs),refit=False,
+                     sample_base=False,sample_end=False,sample_every=0,sweep=False),rows)
+               for i,(r,lr) in enumerate([(d.rank,d.lr),(d.rank,d.lr/2),(d.rank*2 if d.rank<=64 else d.rank//2,d.lr)],1)]
     for cfg,_ in plans:
         check(not (J/name(cfg['name'])).exists(),cfg['name']+' already exists. Choose a new run name.')
     return plans,required
@@ -346,7 +372,7 @@ def preview_train(d:Train):
     training=[r for r in plans[0][1] if r['role']=='train']
     stats=dict(minutes=round(sum(r['duration'] for r in training)/60,1),train=len(training),
                captions=len({r['caption'].strip() for r in training}),held=len(plans[0][1])-len(training))
-    return dict(stats=stats,free_required=space,notes=plans[0][0]['text_notes'],runs=[dict(name=c['name'],target='DiT' if c['dit_only'] else 'LM',rank=c['rank'],tokenizer=c['tokenizer'],epochs=c['epochs'],lr=c['lr'],alpha=c.get('alpha') or c['rank'],tracks=len(r)) for c,r in plans])
+    return dict(stats=stats,free_required=space,notes=plans[0][0]['text_notes'],runs=[dict(exposure=recipes.metrics(c,r,[]),name=c['name'],target='DiT' if c['dit_only'] else 'LM',rank=c['rank'],tokenizer=c['tokenizer'],epochs=c['epochs'],lr=c['lr'],alpha=c.get('alpha') or c['rank'],tracks=len(r)) for c,r in plans])
 
 @app.post('/train')
 def train(d:Train):
@@ -377,13 +403,14 @@ def benchmark(d:Train):
         idle()
         check(not queue_state()['pending'],'Wait for queued jobs before benchmarking')
         check(d.target in ('lm','dit','both') and d.tokenizers and len(d.tokenizers)==1,'Benchmark one tokenizer at a time')
+        d.sweep=False
         d.name='Test-'+uuid.uuid4().hex[:12]
         d.dit_merge=d.sample_use_dit=d.sample_end=d.sample_base=False
         d.sample_every=d.score_share=0
         plans,_=training_plan(d)
         w=R/'logs'/d.name
         w.mkdir()
-        signature=[d.target,d.rank,d.limit,d.accum,d.dit_rank,d.dit_window]
+        signature=[d.target,d.rank,d.limit,d.accum,d.dit_rank,d.dit_window,d.modules,d.optimizer,d.dit_encoder]
         save(w/'request.json',dict(gpu=gpu.get('name',''),signature=signature,items=[dict(config=c,songs=textfit.materialize(rows,w/c['name'])) for c,rows in plans]))
         return start('Benchmark',d.name,w)
 
@@ -608,6 +635,7 @@ def extract_score(n:str='',i:int=-1,id:str=''):
         return dict(cached=False,**result)
 
 class Render(BaseModel):
+    version_of:str=Field(default='',max_length=500)
     score:str=Field(default='',max_length=64000)
     score_semitones:int=Field(default=0,ge=-12,le=12)
     score_octaves:int=Field(default=0,ge=-2,le=2)
@@ -697,6 +725,7 @@ def queue_renders(entries,branch=None):
         items=[]
         for d in entries:
             check(shutil.disk_usage(R).free>5*2**30,'Free at least 5 GiB first')
+            check(not d.version_of or (d.version_of.endswith('/music.wav') and d.version_of in files()),'Unknown version source')
             check(d.lm_base=='flash' or components.ready().get(d.lm_base),'Install the selected King model in Settings first.')
             check(d.lm_base=='flash' or not d.abc,'King models require ABC off.')
             if d.dit=='@lvw':
@@ -708,9 +737,10 @@ def queue_renders(entries,branch=None):
             check(d.hissyfilter in (0,.5,1.,1.5,'luni'),'Unsupported strength')
             check(not d.hissyfilter or components.ready()['luni' if d.hissyfilter=='luni' else 'hissyfilter'],'Install the selected filter in Settings first.')
             check(d.caption.strip() and d.lyrics.strip(),'Enter a description and lyrics.')
+        family=uuid.uuid4().hex if len(entries)>1 else ''
         for d in entries:
             p=R/'logs'/('request-'+uuid.uuid4().hex+'.json')
-            payload=d.model_dump()
+            payload=dict(d.model_dump(),family=family)
             if branch:payload['retake']=branch
             save(p,payload)
             item=dict(action='Generating',name=p.stem,request=p.name,title=d.song_title.strip() or 'Untitled song',
@@ -781,6 +811,7 @@ def set_hold(value):
     with lock:
         q=queue_state()
         q['hold']=value
+        q.pop('reason',None)
         save(Q,q)
 @app.post('/queue')
 def queue_action(hold:bool):
@@ -817,10 +848,11 @@ def dispatcher():
                     elif status is None:
                         status='interrupted'
                     q['history'].append(dict(item,result=status,finished=time.time()))
+                    lab.finish(sys.modules[__name__],q,item,status)
                     if status=='interrupted' or status=='paused':q['hold']=True
                     if (R/'logs/studio.txt').exists():shutil.copyfile(R/'logs/studio.txt',R/'logs'/(name(item['name'])+'-last.txt'))
                     save(Q,q)
-                if q['hold'] or not q['pending']:continue
+                if not lab.ready(sys.modules[__name__],q):continue
                 item=q['pending'][0]
                 path=folder(item['name']) if item['action']=='Training' else R/'logs'/item['request']
                 start(item['action'],item['name'],path)
@@ -902,7 +934,12 @@ def export(n:str,target:str):
         return dict(dataset=target)
 
 
+lab.register(sys.modules[__name__],'training.json')
 if __name__=='__main__':
+    startup=queue_state()
+    if startup.pop('shutdown_at',None) or startup.get('night',{}).get('shutdown'):
+        startup.setdefault('night',{})['shutdown']=False
+        save(Q,startup)
     threading.Thread(target=dispatcher,daemon=True).start()
     import uvicorn
     uvicorn.run(app,host='127.0.0.1',port=port,access_log=False)

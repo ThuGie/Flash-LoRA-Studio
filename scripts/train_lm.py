@@ -48,9 +48,11 @@ if v4:
     from backend import memory as mm
     mm.MARGIN=int(cfg.get('margin',2.5)*2**30)
     memory=mm.Checkpointing(len(layout),cfg.get('checkpointing','full'))
+if cfg.get('modules','all')!='all':
+    lora.TARGETS=tuple(k for k in lora.TARGETS if k.startswith('mlp.')==(cfg['modules']=='mlp'))
 params=lora.add_lora(model,layout,rank,alpha,cfg.get('dropout',.05),**({'memory':memory} if memory else {}))
 assert all(p.dtype==torch.float32 for p in params.values())
-opt=torch.optim.AdamW(params.values(),lr=cfg['lr'],betas=(.9,.99),weight_decay=cfg.get('decay',.01))
+opt=(torch.optim.Adam if cfg.get('optimizer')=='adam' else torch.optim.AdamW)(params.values(),lr=cfg['lr'],betas=(.9,.99),weight_decay=cfg.get('decay',.01))
 scaler=torch.amp.GradScaler('cuda',init_scale=32)
 sheets={}
 if v4 and cfg.get('score_share'):
@@ -72,6 +74,7 @@ if v4 and cfg.get('score_share'):
     manifest+=json.dumps(sheets,sort_keys=True)
 def example(i,e,limit):
     s,c=songs[i],codes[i]
+    if s.get('variants'):s=dict(s,caption=s['variants'][e%len(s['variants'])])
     rng=random.Random(seed+e*100+i)
     if custom and s['lyrics']!='[Instrumental]' and (cfg['lyrics_mode']=='omit' or (cfg['lyrics_mode']=='optional' and e>0 and rng.random()<.25)):
         s=dict(s,lyrics='[Vocals] ...')
@@ -94,19 +97,22 @@ def example(i,e,limit):
     assert len(ids)<=limit
     if not custom and phase!='bench': assert kinds.count('music')==len(c), 'Increase sequence limit for full song'
     return ids,kinds
+heard=[]
 kept=[]
 def update(batch,e,limit,force_full=False):
-    kept.clear()
+    kept.clear();heard.clear()
     if memory and memory.auto and not force_full:
         state_cpu=torch.get_rng_state()
         state_cuda=torch.cuda.get_rng_state()
     lora.set_training(model,True)
     for attempt in range(6):
+        kept.clear();heard.clear()
         opt.zero_grad(set_to_none=True)
         losses=[]
         for i in batch:
             torch.cuda.empty_cache()
             ids,kinds=example(i,e,limit)
+            heard.append(kinds.count('music')/25)
             if memory:
                 kept.append((len(ids),memory.plan(len(ids),force_full)))
             retry=False
@@ -143,6 +149,12 @@ def save(p,e):
     tmp=p.with_suffix('.tmp')
     lora.save_lora(params,tmp,dict(rank=rank,alpha=alpha,epoch=e,trigger=trigger,tokenizer=kind))
     tmp.replace(p)
+if phase=='probe':
+    lora.set_training(model,False)
+    with torch.no_grad():
+        losses=[float(t.loss_parts(model,*example(i,0,cfg['limit']))['music']) for i in range(len(songs))]
+    Path('result.json').write_text(json.dumps(dict(tokenizer=kind,tracks=len(losses),music_loss=float(np.mean(losses)),peak=round(torch.cuda.max_memory_allocated()/2**30,2))),'utf8')
+    sys.exit()
 if phase=='checkpoint-bench':
     assert v4
     sizes=sorted((len(example(i,0,cfg['limit'])[0]),i) for i,s in enumerate(songs) if s['role']=='train')
@@ -169,6 +181,11 @@ epochs=cfg['epochs']
 if final:
     from safetensors import safe_open
     with safe_open(bestpath,framework='pt') as f: epochs=int(f.metadata()['epoch'])
+if cfg.get('balance','off')!='off':
+    groups={}
+    for i in train:groups.setdefault(songs[i]['group'],[]).append(i)
+    longest=max(map(len,groups.values()))
+    train=[ids[j%len(ids)] for ids in groups.values() for j in range(longest)]
 total=math.ceil(len(train)/acc)*epochs
 warm=max(1 if custom else 3,round(cfg.get('warmup',.05)*total))
 def factor(step):
@@ -193,14 +210,14 @@ if state.exists():
     report(resumed=start_epoch)
 for e in range(start_epoch,min(3,epochs) if phase=='pilot' else epochs):
     if shutil.disk_usage(work).free<5*2**30:raise RuntimeError('Less than 5 GiB free. Free disk space and resume.')
-    if held and e-best_epoch>=cfg.get('patience',4):break
+    if held and cfg.get('patience',4) and e-best_epoch>=cfg.get('patience',4):break
     order=random.Random(seed+e).sample(train,len(train))
     results=[]
     for j in range(0,len(order),acc):
         then=time.time()
         loss,norm=update(order[j:j+acc],e,cfg['limit'])
         results.append(loss)
-        report(kept=kept,lr=opt.param_groups[0]['lr'],phase=phase,epoch=e+1,step=sched.last_epoch+1,total=total,loss=loss,norm=norm,seconds=time.time()-then,peak=torch.cuda.max_memory_allocated()/2**30,reserved=torch.cuda.max_memory_reserved()/2**30)
+        report(draws=len(heard),heard=sum(heard),kept=kept,lr=opt.param_groups[0]['lr'],phase=phase,epoch=e+1,step=sched.last_epoch+1,total=total,loss=loss,norm=norm,seconds=time.time()-then,peak=torch.cuda.max_memory_allocated()/2**30,reserved=torch.cuda.max_memory_reserved()/2**30)
         sched.step()
     lora.set_training(model,False)
     torch.cuda.empty_cache()
@@ -209,7 +226,7 @@ for e in range(start_epoch,min(3,epochs) if phase=='pilot' else epochs):
     if held:
         score=float(np.mean(val))
         assert math.isfinite(score)
-        if score<best:
+        if score<best-cfg.get('delta',0):
             best,best_epoch=score,e+1
             save(bestpath,e+1)
     report(epoch=e+1,train=np.mean(results),held=val,best_epoch=best_epoch)

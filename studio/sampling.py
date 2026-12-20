@@ -16,7 +16,12 @@ def training(w,execute):
             settings['dit']=cfg['sample_dit']
         target.write_text(json.dumps(settings,ensure_ascii=False),'utf8')
         print('Rendering',label,flush=True)
-        try:execute('.infer','studio/render.py',str(target))
+        try:
+            execute('.infer','studio/render.py',str(target))
+            if done.exists():
+                import recipes
+                stats=recipes.listen(Path(done.read_text('utf8')))
+                target.with_suffix('.metrics').write_text(json.dumps(stats),'utf8')
         except subprocess.CalledProcessError as e:
             print('Sample failed, continuing training',label,e,flush=True)
             (w/'logs'/'sample-errors.txt').open('a').write(label+' failed'+chr(10))

@@ -156,6 +156,12 @@ def main(folder):
             return F.mse_loss(predicted.float(), noise - z)
 
         per_epoch = [i for i, d in enumerate(train) for _ in range(max(1, round(len(d['z']) / window)))]
+        groups = {}
+        for i in per_epoch:
+            groups.setdefault(train[i]['song'].get('group','all'), []).append(i)
+        if len(groups)>1:
+            longest=max(map(len,groups.values()))
+            per_epoch=[ids[j%len(ids)] for ids in groups.values() for j in range(longest)]
         total = math.ceil(len(per_epoch) * cfg['epochs'])
         warmup = max(3, round(total * 0.05))
         opt = torch.optim.AdamW(params.values(), lr=cfg['lr'], betas=(0.9, 0.99), weight_decay=0.01)
@@ -258,6 +264,7 @@ def main(folder):
                         raise RuntimeError('Not enough graphics memory for excerpts this long: lower the excerpt length')
                     memory.failed(); opt.zero_grad(set_to_none=True)
                 torch.nn.utils.clip_grad_norm_(params.values(), 1.0, error_if_nonfinite=True)
+                used_lr=opt.param_groups[0]['lr']
                 opt.step(); sched.step(); opt.zero_grad(set_to_none=True)
                 step += 1; frames += min(window, len(d['z'])); recent.append(loss.item())
                 epoch = step / len(per_epoch); el = time.time() - t0
@@ -266,11 +273,11 @@ def main(folder):
                     run.emit('bench',step=step,seconds=time.perf_counter()-started,loss=loss.item(),kept=memory.keep,peak=memory.peak/2**30,reserved=memory.reserved/2**30)
                     if step>=bench:return
                     continue
-                if step % 5 == 0 or step == total:
+                if not bench:
                     run.emit('step', step=step, total=total, epoch=round(epoch, 2), loss=round(float(np.mean(recent)), 4),
                              tok_s=round(frames / el), peak_gb=round(memory.peak / 2**30, 1),
                              reserved_gb=round(memory.reserved / 2**30, 1), kept=memory.keep, layers=memory.layers, eta_min=round((total - step) * el / step / 60, 1),
-                             lr=sched.get_last_lr()[0])
+                             lr=used_lr, heard=min(window,len(d['z']))/25)
                     recent = []
                 if epoch >= next_val - 1e-9 or step == total:
                     out = verify(step, epoch)

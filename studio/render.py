@@ -5,6 +5,8 @@ os.environ.setdefault('ACEMUSIC_AUDIO_VRAM_GIB','8.5')
 os.environ.update(ACEMUSIC_LOW_VRAM='1',ACEMUSIC_ENCODER_BITS='0')
 from acemusic import generate,lora
 req=json.loads(Path(sys.argv[1]).read_text('utf8'))
+family=req.pop('family','')
+version_of=req.pop('version_of','')
 branch=req.pop('retake',None)
 song_title=req.pop('song_title','').strip()
 save_mp3=req.pop('save_mp3',False)
@@ -58,6 +60,6 @@ generate.validate_options=validated
 sys.argv=['generate','--models',str(models.resolve()),'--backend','pytorch','--lm-backend','transformers','--staged','--lm-device','cuda','--audio-device','cuda','--whole-song','--caption',opts['caption'],'--out',str(folder)]
 generate.main()
 for wav in set(folder.glob('*/music.wav'))-before:
-    (wav.parent/'settings.json').write_text(json.dumps(dict(label=label,retake=branch,hissyfilter=postfilter,song_title=song_title,save_mp3=save_mp3,lm_base=lm_base,dit=dit,options=opts,adapter=info,backend='pytorch',lm_backend='transformers',lm_dtype='float16',staged=True),indent=2,ensure_ascii=False,default=str),'utf8')
+    (wav.parent/'settings.json').write_text(json.dumps(dict(label=label,family=family,version_of=version_of,retake=branch,hissyfilter=postfilter,song_title=song_title,save_mp3=save_mp3,lm_base=lm_base,dit=dit,options=opts,adapter=info,backend='pytorch',lm_backend='transformers',lm_dtype='float16',staged=True),indent=2,ensure_ascii=False,default=str),'utf8')
 
     if scheduled:request.with_suffix('.done').write_text(str(wav.resolve()),'utf8')
