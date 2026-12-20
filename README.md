@@ -1,5 +1,7 @@
 # Flash LoRA Studio
 
+[Full changelog](CHANGELOG.md) · [Studio tools](docs/studio-tools.md) · [Training recipes](recipes/)
+
 A local Windows workbench for training **ACE Music v1 Flash** LoRAs. Prepare your tracks, compare training runs, and audition the resulting adapters in one browser window.
 
 ![Training controls and job preview](docs/training.png)
@@ -24,6 +26,10 @@ Test machine — Windows 11, RTX 2080 Ti (11 GB), 32 GB RAM. Allow **50 GB free*
 4. Double-click **Flash_Studio.bat** and open [localhost](http://127.0.0.1:7867/). Keep the console open. Use the app locally only.
 
 Existing installations should rerun **Setup.bat** after updating to install the Studio tokenizer dependencies.
+
+## Monitor and training history
+
+**Active** shows runs with retained weights or resume state, plus queued and running training. Switch to **Archived** for older records. **Restore settings** opens a new training draft. **Delete history** requires typing the archived run name and leaves original datasets and generated audio intact.
 
 ## Studio tools
 
