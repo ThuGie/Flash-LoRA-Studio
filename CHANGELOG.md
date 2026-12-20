@@ -8,6 +8,11 @@ This project currently publishes changes on [main](https://github.com/ThuGie/Fla
 
 ## 2026-12-20
 
+### Sidebar task progress · [`cfb3227`](https://github.com/ThuGie/Flash-LoRA-Studio/commit/cfb3227a4a6214101a67652b8b0ce228f8d2803c)
+
+- Follow the active task above GPU usage from any desktop page. Select the card to open Monitor → Live.
+- Show training and refit steps separately, plus rendering, YuE2 synthesis, stem extraction and download progress. Use an indeterminate bar when a stage has no measured total.
+
 ### Flash dataset captions · [`46ae46e`](https://github.com/ThuGie/Flash-LoRA-Studio/commit/46ae46e4b11b7c7ea65db44592bd3c50f913e067)
 
 - Preview the combined caption in Datasets as you edit. Remove repeated voice prefixes from training copies.
