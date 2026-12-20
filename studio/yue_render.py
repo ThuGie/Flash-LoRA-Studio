@@ -1,0 +1,92 @@
+"""Optional YuE2 acoustic pass over an existing Flash song."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+MODEL = ROOT / 'models/yue2'
+LIB = MODEL / 'runtime'
+PYTHON = ROOT / '.infer/Scripts/python.exe'
+
+
+def assets():
+    manifest = ROOT / 'engine/acemusic/data/addons.json'
+    for repo in json.loads(manifest.read_text('utf8')):
+        if repo['id'] == 'yue2':
+            for item in repo['files']:
+                path = Path('models') / repo['directory'] / item['path']
+                url = f"https://huggingface.co/{repo['repository']}/resolve/{repo['revision']}/{item['path']}"
+                yield path, url, item
+
+
+def ready():
+    try:
+        return (LIB / 'checked').exists() and all(
+            (ROOT / p).stat().st_size == item['size'] for p, _, item in assets())
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def install(fetch):
+    items = list(assets())
+    wheel = next(p for p, _, _ in items if p.name == 'yue2_infer-0.1.5-py3-none-any.whl')
+    for p, url, item in items:
+        fetch(p.name, p, url, item['sha256'])
+    cmd = ['uv', 'pip', 'install', '--python', str(PYTHON), '--target', str(LIB)]
+    subprocess.run(cmd + ['transformers==4.57.6', 'huggingface-hub==0.36.2',
+                          'tiktoken==0.12.0', 'psutil>=6', 'numpy==2.2.6'], check=True)
+    subprocess.run(cmd + ['--no-deps', str(wheel), 'accelerate==1.13.0'], check=True)
+    subprocess.run([str(PYTHON), __file__, '--check'], check=True)
+    (LIB / 'checked').touch()
+
+
+def read_codes(src):
+    import numpy as np
+    with np.load(src.parent / 'state.npz', allow_pickle=False) as data:
+        meta = json.loads(data['metadata'].item())
+    codes = meta['state'].get('music_tokens')
+    if not codes or any(type(t) is not int or not 0 <= t < 32768 for t in codes):
+        raise ValueError('This session has no compatible Flash music codes.')
+    return codes, meta['options']
+
+
+def render(src):
+    sys.path.insert(0, str(LIB))
+    import numpy as np
+    import torch
+    import soundfile as sf
+    from yue2.pipeline import YuE2Pipeline, SemanticResult, SymbolicPlan
+    from yue2.protocol import SongRequest, GenerationConfig, token_prefixes
+    from yue2 import modeling_yue2, modeling_vae
+    if src == '--check':
+        return
+    src = Path(src)
+    codes, options = read_codes(src)
+    seed = int(options.get('seed') or 0) % (2**63)
+    request = SongRequest(options.get('caption') or '', options.get('lyrics') or '', cot='off', seed=seed)
+    gpu = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+    device = 'cuda' if gpu else 'cpu'
+    print('YuE2 rendering', len(codes), 'Flash codes on', device, flush=True)
+    with YuE2Pipeline(MODEL, MODEL/'vae', device=device, memory_budget_gib=11,
+                      offload_ar=gpu, generation_config=GenerationConfig(ode_steps=16)) as pipe:
+        prefix = token_prefixes(request, pipe.tokenizer, [])
+        plan = SymbolicPlan(request, '', [], prefix)
+        latent = pipe.synthesize(SemanticResult(plan, codes, {}, False))
+        pcm = pipe.decode(latent)
+    if pcm.ndim != 2 or pcm.shape[1] != 2 or abs(len(pcm)-len(codes)*1920)>1920 or not np.isfinite(pcm).all() or not pcm.any():
+        raise ValueError('Invalid YuE2 audio')
+    out = ROOT / 'output/samples' / ('yue2-' + uuid.uuid4().hex[:12]) / 'render'
+    out.mkdir(parents=True)
+    original = json.loads((src.parent/'settings.json').read_text('utf8'))
+    settings = dict(original, song_title=(original.get('song_title') or src.parent.parent.name)+' - YuE2',
+                    yue2_source=src.relative_to(ROOT).as_posix(), yue2_steps=16, save_mp3=False)
+    (out/'settings.json').write_text(json.dumps(settings), 'utf8')
+    sf.write(out/'writing.wav', pcm, 48000, subtype='PCM_24')
+    (out/'writing.wav').rename(out/'music.wav')
+    print('Saved', settings['song_title'])
+
+
+if __name__ == '__main__':
+    render(sys.argv[1])

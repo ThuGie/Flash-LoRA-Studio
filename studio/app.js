@@ -320,22 +320,25 @@ const time=s=>s>=3600?Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m':Math.flo
 const meter=(t,a,v)=>`<div class="resource"><div class="between"><span class="muted">${t}</span><span>${esc(a)}</span></div><progress value="${v}" max="100"></progress></div>`
 const stat=(l,v)=>`<div><span class="muted">${l}</span><div class="stat">${v}</div></div>`
 function chart(id,series,unit,empty){
+ const style=getComputedStyle(document.body),tone=k=>style.getPropertyValue('--'+k).trim()
+ const colors={'#ffba64':tone('key'),'#70dfbc':tone('live'),'#83c0ff':tone('cool')}
+ series=series.map(s=>({...s,color:colors[s.color]||s.color}))
  const c=$(id)
  if(!c||!c.clientWidth)return
  const w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio,ctx=c.getContext('2d')
  c.width=w*d;c.height=h*d;ctx.scale(d,d)
  const all=series.flatMap(x=>x.points),out=c.nextElementSibling
- ctx.font='12px Inter, sans-serif';ctx.fillStyle='#b8bbc2'
+ ctx.font='12px Inter, sans-serif';ctx.fillStyle=tone('quiet')
  if(!all.length){out.textContent=empty;return}
  const xs=[...new Set(all.map(p=>p[0]))].sort((a,b)=>a-b),ys=all.map(p=>p[1])
  const start=xs[0],end=Math.max(start+1,xs.at(-1)),pad=Math.max(.015,(Math.max(...ys)-Math.min(...ys))*.1)
  const min=Math.min(...ys)-pad,max=Math.max(...ys)+pad
  const X=x=>44+(x-start)*(w-65)/(end-start),Y=y=>11+(max-y)*(h-41)/(max-min)
  function draw(key){
-  ctx.clearRect(0,0,w,h);ctx.fillStyle='#acaeb6';ctx.textAlign='left';ctx.lineWidth=1
+  ctx.clearRect(0,0,w,h);ctx.fillStyle=tone('quiet');ctx.textAlign='left';ctx.lineWidth=1
   for(let i=0;i<5;i++){
    const y=min+(max-min)*i/4
-   ctx.fillText(y.toFixed(2),0,Y(y)+4);ctx.strokeStyle='#34363c'
+   ctx.fillText(y.toFixed(2),0,Y(y)+4);ctx.strokeStyle=tone('border')
    ctx.beginPath();ctx.moveTo(44,Y(y));ctx.lineTo(w-15,Y(y));ctx.stroke()
   }
   ctx.textAlign='center'
@@ -396,6 +399,7 @@ async function restoreRun(){
  await show('Training')
 }
 function monitor(){
+ monitorLayout()
  const queue=$('#queueDisplay')
  if(queue){
   const html=queueCard(state)
@@ -406,6 +410,7 @@ function monitor(){
    queue._lastHtml=html
   }
  }
+ if(monitorTab!=='live'||$('#runPane').hidden)return
  if(state.render_progress&&(!state.jobs.length||state.job.action==='Generating'||state.job.action==='Filtering')){
   $('#overview').innerHTML=''
   return
@@ -846,7 +851,7 @@ function generate(){
  <div class="between"><label class="row"><input type="checkbox" id="autoFit">${helpLabel('Auto duration','autoFit')}</label>
  <select aria-label="Vocal pace" id="pace"><option value="75">Slow · 75 words/min</option><option value="110" selected>Moderate · 110 words/min</option><option value="160">Fast · 160 words/min</option></select></div>
  <p id="fitStatus"></p><label class="row" id="splitRow" hidden><input type="checkbox" id="splitSong">Split into separate songs</label></div>
- <div class="arrange"><label>${helpLabel('Genre preset','genre')}<select id="genre"><option value="">Custom</option>${opt(Object.keys(styles),'')}</select></label>${num('Duration (s)','duration',v.duration??30,10,600)}${input('BPM','bpm',v.bpm??'','min=1 max=300 placeholder="Auto"','number')}${keyField(v.keyscale||'')}${input('Beats per bar','timesignature',v.timesignature??'','placeholder="4" maxlength="10"')}${input('Vocal language','language',v.language??'','placeholder="en, nl, el…" pattern="[a-z]{2,3}"')}</div></section>
+ <div class="arrange"><label>${helpLabel('Genre preset','genre')}<select id="genre"><option value="">Custom</option>${opt(Object.keys(styles),'')}</select></label>${num('Duration (s)','duration',v.duration??Number(localStorage.defaultLength||30),10,600)}${input('BPM','bpm',v.bpm??'','min=1 max=300 placeholder="Auto"','number')}${keyField(v.keyscale||'')}${input('Beats per bar','timesignature',v.timesignature??'','placeholder="4" maxlength="10"')}${input('Vocal language','language',v.language??'','placeholder="en, nl, el…" pattern="[a-z]{2,3}"')}</div></section>
  </div>
  <div class="modelSheet">
  <section class="composePart"><h2>${icon('layers')}Models and adapters</h2>
@@ -865,7 +870,7 @@ function generate(){
  </div>${check('Generate ABC score first','abc',v.abc)}<p id="lmNote"></p></details></section>
  <section class="composePart"><h2>${icon('headphones')}Output</h2>
  ${filterOptions().length?drop('Additional filtered copy','hissyfilter',[['0','Off'],...filterOptions().map(x=>[String(x),filterName(x)])],String(draft?.hissyfilter||0)):btn('settings','Get audio filters','download','compact')}
- ${check('Save MP3 too · 320 kbps','save_mp3',draft?.save_mp3??false)}</section>
+ ${check('Save MP3 too · 320 kbps','save_mp3',draft?.save_mp3??(!draft&&localStorage.defaultMP3==='true'))}</section>
  </div>
  <div class="renderBar"><div id="modelSummary" aria-live="polite"></div><div class="renderAction"><div id="busy"></div>${submit('Generate audio','audio-lines')}</div></div>
  </form>`
@@ -1072,7 +1077,7 @@ function compareAudio(f){
  const buttons=levels.length?`<div class="row versions">${[0,...levels].map(v=>`<button type="button" class="compact" aria-pressed="${v===0}" data-action="listenVersion:${index}-${v}">${v==='luni'?'Luni':v?v.toFixed(1)+'×':'Original'}</button>`).join('')}</div>`:''
  const available=filterOptions().filter(x=>!levels.includes(x))
  return `<div class="stack audition">${buttons}<audio controls preload="none" src="/file?id=${url(f.id)}"></audio>
- <div class="between"><a download="${esc(wavName(f))}" href="/file?id=${url(f.id)}">Save WAV</a><a class="saveMP3" href="/convert?fmt=mp3&id=${url(f.id)}" download>Save MP3</a><a class="saveFlac" href="/convert?fmt=flac&id=${url(f.id)}" download>Save FLAC</a>${f.retake?btn('retake:'+index,'Retake from playhead','','compact'):''}${f.settings?btn('reuse:'+index,'Use settings','copy','compact'):''}</div>
+ <div class="between"><a download="${esc(wavName(f))}" href="/file?id=${url(f.id)}">Save WAV</a><a class="saveMP3" href="/convert?fmt=mp3&id=${url(f.id)}" download>Save MP3</a><a class="saveFlac" href="/convert?fmt=flac&id=${url(f.id)}" download>Save FLAC</a>${f.retake?(state.components?.yue2?btn('yue2:'+index,'Render with YuE2','','compact'):btn('settings','Get YuE2','','compact')):''}${f.retake?btn('retake:'+index,'Retake from playhead','','compact'):''}${f.settings?btn('reuse:'+index,'Use settings','copy','compact'):''}</div>
  ${filterOptions().length?(available.length?`<div class="row"><label>Audio filter<select aria-label="Filter strength">${available.map(v=>`<option value="${v}" ${v===1?'selected':''}>${filterName(v)}</option>`).join('')}</select></label>${btn('filterWav:'+index,'Create version','audio-lines','compact')}</div>`:''):btn('settings','Get audio filters','download','compact')}</div>`
 }
 let libraryResults=[]
@@ -1136,7 +1141,7 @@ async function show(next){
  $('nav').innerHTML=Object.entries(nav).map(([k,i])=>btn('page:'+k,k,i,page===k?'active':'')).join('')
  $('#crumb').textContent='ACE Music V1 Flash   /   '+page
  if(page==='Monitor'){
- view.innerHTML=title('Run monitor','Live generation and training progress.',btn('page:Training','New run','plus','primary'))+historyControls()+'<div id="renderProgress" hidden></div><div id="queueDisplay"></div><div id="overview" class="stack"></div><details class="panel pad"><summary>Process log</summary><pre id="log"></pre></details>'
+ view.innerHTML=title('Run monitor','Live generation and training progress.',btn('page:Training','New run','plus','primary'))+monitorTabs()+'<div id="livePane"><div id="renderProgress" hidden></div><div id="taskPane" class="panel"></div><div id="runPane">'+historyControls()+'<div id="overview" class="stack"></div></div></div><div id="queueDisplay"></div><section id="monitorLog" class="panel"><h2>Process log</h2><pre id="log"></pre></section>'
  monitor()
  }else if(page==='Datasets')await datasets()
  else if(page==='Stems'&&state.components?.stems===false)view.innerHTML=title(extras.stems[0],extras.stems[1],btn('settings','Install in Settings','download','primary'))
@@ -1146,10 +1151,11 @@ async function show(next){
  else if(page==='Training')await training()
  else if(page==='Tools')await labPage()
  else if(page==='Generate'||page==='Library'){;const inventory=await Promise.all([api('files'),api('adapters'),api('lab/music')]);if(page!==next)return;[files,ditFiles,catalog]=inventory;view.innerHTML=page==='Generate'?generate():library();syncLyrics();syncKing();if(page==='Generate')initCovers();else setupAudition()}
- else view.innerHTML=title('Settings','Installed components and local preferences')+`<div class="grid"><div class="stack"><section class="panel stack"><h2>Optional downloads</h2><p>Install once on this computer. Existing files are reused.</p><div id="tools"></div><p><a href="https://acemusic.ai" target="_blank" rel="noopener">ACE Music</a> v1 Flash · <a href="https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter/blob/main/LICENSE-ACE-Music-v1-Flash" target="_blank" rel="noopener">Community license</a> · Copyright © 2026 TimeDomain, Inc. All Rights Reserved.</p></section><section class="panel stack"><h2>Automatic captions</h2><p>Optional ACE-Step Captioner for Windows. The separate download needs about 7.5 GB on disk. It listens locally to tracks of at least 20 seconds. Existing captions and custom lyrics are preserved.</p><div id="download"></div>${state.captioner?btn('page:Datasets','Open datasets','library'):btn('install','Download captioner','download','primary')}<div id="busy"></div></section><section class="panel"><h2>Local workspace</h2>${line('Engine','ACE Music V1 Flash')+line('Tokenizers',Object.keys(state.presets).length+' supported')+line('Network','Loopback only')+line('Free disk',state.free+' GiB')}<p>Community tokenizer for research, learning and personal projects only.</p></section></div><section class="panel stack"><h2>Monitoring</h2>${select('Refresh interval in seconds','interval',['5','10','30','60'],localStorage.interval||'10')}<p>Refreshes measurements locally. Closing this page leaves the worker running.</p></section></div>`
+ else view.innerHTML=title('Settings','Preferences and optional downloads')+`<div class="grid"><div class="stack">${preferences()}<section class="panel stack"><h2>Monitoring</h2>${select('Refresh interval in seconds','interval',['5','10','30','60'],localStorage.interval||'10')}<p>Closing this page leaves the worker running.</p></section></div><div class="stack"><section class="panel stack"><h2>Optional downloads</h2><p>Install once on this computer. Existing files are reused.</p><div id="tools"></div><p><a href="https://acemusic.ai" target="_blank" rel="noopener">ACE Music</a> v1 Flash · <a href="https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter/blob/main/LICENSE-ACE-Music-v1-Flash" target="_blank" rel="noopener">Community license</a> · Copyright © 2026 TimeDomain, Inc. All Rights Reserved.</p></section><section class="panel stack"><h2>Automatic captions</h2><p>Optional ACE-Step Captioner for Windows. The separate download needs about 7.5 GB on disk. It listens locally to tracks of at least 20 seconds. Existing captions and custom lyrics are preserved.</p><div id="download"></div>${state.captioner?btn('page:Datasets','Open datasets','library'):btn('install','Download captioner','download','primary')}<div id="busy"></div></section><section class="panel"><h2>Local workspace</h2>${line('Engine','ACE Music V1 Flash')+line('Tokenizers',Object.keys(state.presets).length+' supported')+line('Network','Loopback only')+line('Free disk',state.free+' GiB')}<p>Community tokenizer for research, learning and personal projects only.</p></section></div></div>`
  chromeUI();icons();window.scrollTo(0,0)
 }
 const extras={
+ yue2:['YuE2 renderer (experimental)','Render saved Flash codes as a separate WAV. Uses the original composition and replaces the Flash DiT. Older GPUs may be very slow.','8.5 GB','Library'],
  luni:['Luni Studio','Use SpecRefiner for high-frequency filtering in Generate or Library, and SpecEncoder for DiT training. Includes pinned model code.','263 MB','Generate'],
  lvw:['LvW Music f4','Optional four-step Euler renderer for faster previews. Replaces the selected DiT.','5.88 GB','Generate'],
  'king-balance':[kingNames['king-balance'],'Alternative Flash language model for generation. Works with LM LoRAs and merged DiTs. ABC is disabled.','3.9 GB','Generate'],
@@ -1243,6 +1249,7 @@ async function refresh(){
  if(!s.datasets.includes(dataset))dataset=s.datasets[0]
  if(!s.datasets.includes(reviewSet))reviewSet=dataset
  if(page==='Training')$('#train')?.updatePlan?.()
+ if(!old&&Object.hasOwn(nav,localStorage.landing)&&!s.job.action)return show(localStorage.landing)
  if(!old||next!==requested){
 
    if(page==='Monitor'){await show('Monitor');return}
@@ -1318,6 +1325,11 @@ document.onclick=async e=>{
   if(resume)await player.play()
   return
  }
+ if(a==='yue2'){
+  if(!confirm('Render a separate YuE2 WAV from the saved codes? Flash DiT weights and audio filters will not carry over.'))return
+  await api('yue2?id='+url(files[v].id),{})
+  await refresh();await show('Monitor');return
+ }
  if(a==='filterWav'){
   const level=b.closest('.audition').querySelector('select').value
   b.disabled=true
@@ -1370,7 +1382,11 @@ document.onchange=async e=>{
  if(t.id==='historyView')return selectHistory(t.value==='archive')
  if(t.id==='run')return selectHistory(archiveMode,t.value)
  if(t.id==='dataset'){if(dirty&&!confirm('Discard unsaved edits?')){t.value=dataset;return}dataset=t.value;idx=0;dirty=false;await datasets()}
- if(t.name==='interval')localStorage.interval=t.value
+ if(['interval','theme','accent','landing','defaultLength','defaultMP3'].includes(t.name)){
+  localStorage[t.name]=t.type==='checkbox'?t.checked:t.value
+  appearance()
+ }
+ if(t.name==='controls'){localStorage.experience=t.value==='Beginner'?'simple':'expert';modeButton()}
  if(t.name==='dit')syncRenderer()
  if(['adapter','scale'].includes(t.name))modelSummary()
  if(t.name==='lm_base')syncKing()

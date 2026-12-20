@@ -33,7 +33,7 @@ Existing installations should rerun **Setup.bat** after updating to install the 
 
 ## Studio tools
 
-Switch between **Beginner** and **Expert** in the header. Switching hides or reveals controls and retains their values.
+Switch between **Beginner** and **Advanced** in the header. Switching hides or reveals controls and retains their values.
 
 - **Training** has a recipe shelf, optional silence trimming, caption rotation, balanced sampling and three short LM trials. [Browse recipes](recipes/) or [read the training guide](docs/studio-tools.md).
 - **Tools** has validation and exposure reports, a dataset audit, an LM adapter mixer, queue scheduling, hardware tests, storage cleanup and revision checks.
@@ -88,7 +88,7 @@ Hover over a setting or tap **?** for help. Choose one **LM LoRA** and one **DiT
 
 Enter an optional **Song title** in **Generate** or rename an existing song in **Library**. Downloads use the title. Select **Save MP3 too** to keep a 320 kbps MP3 alongside each WAV, including Hissyfilter versions. Download either format from **Library**.
 
-Songs and training runs share a GPU queue. **Monitor** shows the active job, waiting order, and history. Move a waiting song up or remove it. **Hold next job** lets the current job finish.
+Songs and training runs share a GPU queue. **Monitor → Live** shows progress. **Queue** lists waiting jobs and history. **Log** shows worker messages. Move a waiting song up or remove it. **Hold next job** lets the current job finish.
 
 ![Song queue in Monitor](docs/gpu-queue.png)
 
@@ -98,9 +98,12 @@ Songs and training runs share a GPU queue. **Monitor** shows the active job, wai
 
 ## Optional tools
 
+Choose Dark, Light or System appearance, an accent color, the opening page, refresh interval and new song defaults in **Settings**. Preferences stay in this browser.
+
 Open **Settings** in Studio and choose the tools you want. Downloads run one at a time while the training queue is idle. No extra scripts or restart are needed.
 
 - **[MS2](https://huggingface.co/mcnameface/ACE-Music-v1-Flash-MS2-Latent-Encoder)** (164 MB) is an alternative to AceSpec V2. In **Training**, select DiT or Both, then choose the latent encoder. Each encoder has a separate cache. Existing adapters stay unchanged.
+- **[YuE2](https://huggingface.co/m-a-p/YuE2-3B)** (experimental, allow 8.5 GB) renders a new stereo WAV from saved Flash music codes. Install it in **Settings**, then select **Library → Render with YuE2** on a song with its original session. The LM composition carries over. YuE2 replaces the Flash DiT, so voices and texture can change. Audio filters are skipped. The original stays in Library. Older GPUs without native BF16 can be slow or run out of memory. Check **Monitor → Log** for progress. Inspired by [this workflow](https://www.reddit.com/r/StableDiffusion/comments/1yms9uo/you_can_render_ace_music_v1_flash_audio_codes/).
 - **[Luni Studio](https://huggingface.co/Luni/ACE-Music-V1-Flash-Studio)** (263 MB) adds SpecEncoder 4096 for DiT training and SpecRefiner for high-frequency filtering. Choose a filter in **Generate** or **Library** to keep a separate copy. Includes [pinned upstream Python code](https://github.com/LumiWasTaken/ACE-Music-V1-Flash/tree/73122164f13e604d26b23786e56cd75ad4600e66/acemusic/studio) verified by SHA-256.
 - **[LvW Music f4](https://huggingface.co/Lucasgitguy-co/LvW-Music-f4)** (5.88 GB) is a preview renderer. Select it under **DiT model / merged LoRA** to use four Euler steps. You can keep your LM LoRA. Switch back to your merged DiT for a full comparison.
 - **[King Balance](https://huggingface.co/longyu1315/king-balance-preview)** and **[King Diverse](https://huggingface.co/longyu1315/king-diverse-preview)** (3.9 GB each) are optional language models for generation. In **Generate**, choose a base LM, an optional LM LoRA and your audio renderer. King disables ABC. Training still uses Flash. Keep Studio and its models on one drive that supports hard links, such as NTFS.

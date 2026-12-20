@@ -68,6 +68,7 @@ elif action=='Training':
                 execute('.venv','scripts/v4_scores.py',str(w))
                 (scores/'snapshot.done').touch()
         training(w,execute)
+elif action=='YuE2':execute('.infer','studio/yue_render.py',str(w))
 elif action=='Filtering':
     version=apply_filter(w,n)
     if w.with_suffix('.mp3').is_file():execute('.venv','studio/export_mp3.py',str(version))

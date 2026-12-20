@@ -528,6 +528,15 @@ def inventory():
             filtered=[v for v in (.5,1.,1.5,'luni') if version_file(p,v,'wav').name in names],
             retake={'state.npz','audio.f32','events.jsonl','settings.json'}<=names))
     return records
+@app.post('/yue2')
+def render_codes(id:str):
+    with lock:
+        p=files().get(id)
+        check(p and p.name=='music.wav' and all((p.parent/k).is_file() for k in ('state.npz','settings.json')), 'Select a saved Flash session.')
+        check(components.ready()['yue2'],'Install YuE2 in Settings first.')
+        check(not queue_state().get('running') and not queue_state().get('pending'),'Wait for queue to finish.')
+        return start('YuE2',p.parent.parent.name,str(p))
+
 @app.get('/adapters')
 def adapters():
     out=[]

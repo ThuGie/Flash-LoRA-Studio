@@ -5,16 +5,79 @@ const labBtn=(id,label)=>`<button type="button" class="compact" id="${id}">${lab
 const labChoices=(items,value)=>items.map(([id,text])=>`<option value="${esc(id)}" ${id===value?'selected':''}>${esc(text)}</option>`).join('')
 const labSelect=(id,label,items,value)=>`<label>${label}<select id="${id}">${labChoices(items,value)}</select></label>`
 const named=items=>items.map(x=>[x,x])
+const systemLight=matchMedia('(prefers-color-scheme: light)')
+function appearance(){
+ const mode=localStorage.theme||'Dark'
+ const light=mode==='Light'||mode==='System'&&systemLight.matches
+ document.body.classList.toggle('day',light)
+ const colors={Amber:['#ffba64','#904800'],Ocean:['#82ccff','#07599c'],Mint:['#77e4be','#00694f'],Violet:['#c2aaff','#6439ac']}
+ document.body.style.setProperty('--key',(colors[localStorage.accent]||colors.Amber)[+light])
+}
+appearance()
+systemLight.addEventListener('change',()=>{appearance();if($('.monitorTabs'))monitor()})
+function preferences(){
+ return '<section class="panel stack"><h2>Workspace</h2><p>Saved automatically in this browser.</p><div class="fields">'+
+ select('Appearance','theme',['Dark','Light','System'],localStorage.theme||'Dark')+
+ select('Accent','accent',['Amber','Ocean','Mint','Violet'],localStorage.accent||'Amber')+
+ select('Open Studio on','landing',Object.keys(nav),localStorage.landing||'Monitor')+
+ select('Controls','controls',['Beginner','Advanced'],localStorage.experience==='simple'?'Beginner':'Advanced')+
+ '</div></section><section class="panel stack"><h2>New songs</h2><p>Imported settings and retakes keep their own values.</p>'+
+ select('Default length in seconds','defaultLength',['30','60','90','120','180','240'],localStorage.defaultLength||'30')+
+ check('Also save a 320 kbps MP3','defaultMP3',localStorage.defaultMP3==='true')+'</section>'
+}
 function modeButton(){
  if(!$('#experience')){
-  const b=document.createElement('button')
-  b.id='experience';b.className='compact';$('header').append(b)
-  b.onclick=()=>{localStorage.experience=localStorage.experience==='simple'?'expert':'simple';modeButton()}
+  const b=document.createElement('div')
+  b.id='experience';b.className='segments';$('header').append(b)
+  for(const [id,text] of [['simple','Beginner'],['expert','Advanced']]){
+   const item=document.createElement('button')
+   item.type='button';item.textContent=text;item.dataset.mode=id
+   item.title=id==='simple'?'Show essential controls with guidance. All values stay active.':'Show all training and sampling controls.'
+   item.onclick=()=>{localStorage.experience=id;modeButton()}
+   b.append(item)
+  }
  }
  const simple=localStorage.experience==='simple'
  document.body.classList.toggle('simple',simple)
- $('#experience').textContent=simple?'Beginner · Show expert controls':'Expert · Simplify'
- $('#experience').title='Changes visibility only. Current settings are retained.'
+ for(const b of $('#experience').children)b.setAttribute('aria-pressed',String((b.dataset.mode==='simple')===simple))
+ if($('[name=controls]'))$('[name=controls]').value=simple?'Beginner':'Advanced'
+ const hints={
+  Training:'Choose a dataset and target, then review the estimated steps before starting. Use Advanced to tune individual parameters.',
+  Generate:'Choose a model, describe the sound and add lyrics or select instrumental. Check the duration before generating.',
+  Datasets:'Create a dataset, add tracks and review the captions and lyrics before training.',
+  Monitor:'Live shows the current task. Open Queue to manage waiting jobs or Log to troubleshoot.',
+  Library:'Search by title, play a song or use its settings to start a new version.'}
+ if(simple&&hints[page]&&!$('#guide')&&$('#view .title')){
+  $('#view .title').insertAdjacentHTML('afterend','<p id="guide">'+hints[page]+' Hidden settings stay active.</p>')
+ }
+}
+document.addEventListener('invalid',e=>{
+ if(document.body.classList.contains('simple')&&!e.target.getClientRects().length){
+  localStorage.experience='expert';modeButton()
+  for(let n=e.target.parentElement;n;n=n.parentElement)if(n.tagName==='DETAILS')n.open=true
+ }
+},true)
+let monitorTab='live'
+function monitorTabs(){
+ return '<div class="segments monitorTabs">'+['live','queue','log'].map((id,i)=>'<button type="button" data-monitor="'+id+'">'+['Live','Queue','Log'][i]+'</button>').join('')+'</div>'
+}
+function monitorLayout(){
+ const tabs=$('.monitorTabs')
+ if(!tabs)return
+ const q=state.queue||{}
+ tabs.children[1].textContent='Queue ('+(q.pending?.length||0)+')'+(q.hold?' · Held':'')
+ for(const b of tabs.children){
+  b.setAttribute('aria-pressed',String(b.dataset.monitor===monitorTab))
+  b.onclick=()=>{monitorTab=b.dataset.monitor;monitorLayout();if(monitorTab==='live')monitor()}
+ }
+ const live=monitorTab==='live'
+ $('#queueDisplay').hidden=monitorTab!=='queue'
+ $('#monitorLog').hidden=monitorTab!=='log'
+ $('#livePane').hidden=!live
+ const busy=state.job.action&&!['Training','External run'].includes(state.job.action)
+ $('#runPane').hidden=!!busy
+ $('#taskPane').hidden=!busy||!!state.render_progress
+ if(!$('#taskPane').hidden)$('#taskPane').textContent=state.job.action+' · '+(state.log.trim().split('\n').at(-1)||'Starting…').slice(-180)
 }
 function persistentPlayer(){
  if($('#nowPlaying'))return
