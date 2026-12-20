@@ -76,7 +76,7 @@ function monitorLayout(){
  $('#livePane').hidden=!live
  const busy=state.job.action&&!['Training','External run'].includes(state.job.action)
  $('#runPane').hidden=!!busy
- $('#taskPane').hidden=!busy||!!state.render_progress
+ $('#taskPane').hidden=!busy||!!state.render_progress||state.job.action==='Installing'
  if(!$('#taskPane').hidden)$('#taskPane').textContent=state.job.action+' · '+(state.log.trim().split('\n').at(-1)||'Starting…').slice(-180)
 }
 function persistentPlayer(){

@@ -1177,7 +1177,7 @@ function toolCards(){
   const ready=state.components[key],running=state.job.action==='Installing'&&state.job.name===key
   const failed=!ready&&state.exit&&state.last?.action==='Installing'&&state.last.name===key
   if(key==='analysis'&&!state.components.stems)size='2.3 GB'
-  const detail=running?state.log.trim().split('\n').at(-1)?.slice(-110)||'Starting…':failed?'Installation failed. Check the process log in Monitor and retry.':ready?'Installed':'Approx. '+size
+  const detail=running?'See installation progress above.':failed?'Installation failed. Check the process log in Monitor and retry.':ready?'Installed':'Approx. '+size
   return `<section class="extra"><div class="between"><strong>${label}</strong><span class="${ready?'good':'muted'}">${running?'Installing…':ready?'Installed':size}</span></div><p>${desc}</p>
    ${running||failed?`<p class="file" role="status">${esc(detail)}</p>`:''}
    ${ready?btn('page:'+tab,'Open '+tab,'','compact'):`<button type="button" class="compact" data-action="component:${key}" ${locked?'disabled':''}>${icon('download')}${running?'Installing…':failed?'Retry':'Install '+label.toLowerCase()}</button>`}</section>`
@@ -1215,7 +1215,31 @@ function paintRender(){
  ${end?r.finished?btn('page:Library','Open Library','folder-open','compact'):'':`<span>${label} <b>${estimate}</b></span>${finish?`<span>${r.eta?(r.filtering&&!r.filter_running?'WAV ready':'Finish'):'Stage ends'} <b>~${finish}</b></span>`:''}`}</div>
  ${end?'':`<p class="renderHint">${r.filter_running?'Based on processed audio windows.':r.calibrated?'Estimated from local renders and live progress.':'Overall progress is approximate. Full timing becomes available after a completed render.'}${r.filtering&&!r.filter_running?' Hissyfilter runs after the original WAV.':''}</p>`}</section>`
 }
+function installBanner(){
+ let box=$('#installBanner')
+ const {action,name}=state.job
+ if(action!=='Installing'){box?.remove();return}
+ if(!box){
+  box=document.createElement('section')
+  box.id='installBanner';box.className='panel';box.style.margin='16px 3vw 0'
+  box.setAttribute('role','status');view.before(box)
+ }
+ const log=state.log.trim(),line=log.split('\n').at(-1)||''
+ let info
+ if(line.startsWith('INSTALL_PROGRESS ')){
+  try{info=JSON.parse(line.slice(17))}catch{}
+ }
+ const label=extras[name]?.[0]||name
+ const packages=name==='yue2'&&log.includes('Installing Python packages')
+ const stage=info?info.stage+' · '+info.file:line==='Checking YuE2 runtime'?line:packages?'Installing Python packages':line.slice(-100)||'Starting…'
+ const mib=n=>(n/1048576).toFixed(1)
+ const bar=info?.total>0?meter(name==='yue2'?'Model files':'Current file',
+  Math.floor(100*info.done/info.total)+'% · '+mib(info.done)+' / '+mib(info.total)+' MiB',100*info.done/info.total):
+  '<progress aria-label="Installing"></progress>'
+ box.innerHTML='<strong>Installing '+esc(label)+'</strong><div class="file">'+esc(stage)+'</div>'+bar
+}
 function chromeUI(){
+ installBanner()
  modelTick()
  modeButton();persistentPlayer()
  paintRender()
@@ -1258,7 +1282,7 @@ async function refresh(){
  if(page==='Stems'&&old.stem_progress?.length&&!s.stem_progress?.length){await show('Stems');toast('Stem list refreshed')}if(old.job.action&&!s.job.action){toast(s.exit?'Job failed. See the monitor log.':'Job finished',!!s.exit);if(!dirty&&['Settings','Library','Datasets','Stems'].includes(page))await show(page)}
  chromeUI();if(page==='Monitor')monitor()
 }
-async function tick(){try{await refresh()}catch(e){$('#connection').textContent='Disconnected · Retrying';console.error(e)}finally{setTimeout(tick,1000*(state?.render_progress&&state.job.action?3:Number(localStorage.interval||10)))}}
+async function tick(){try{await refresh()}catch(e){$('#connection').textContent='Disconnected · Retrying';console.error(e)}finally{setTimeout(tick,1000*(state?.job?.action==='Installing'?2:state?.render_progress&&state.job.action?3:Number(localStorage.interval||10)))}}
 document.onclick=async e=>{
  if(e.target.id==='insertTrigger'){
  const tr=files.find(x=>x.id===$('[name=adapter]').value)?.trigger,field=$('[name=caption]')

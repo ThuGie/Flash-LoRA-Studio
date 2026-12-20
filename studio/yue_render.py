@@ -32,12 +32,17 @@ def ready():
 def install(fetch):
     items = list(assets())
     wheel = next(p for p, _, _ in items if p.name == 'yue2_infer-0.1.5-py3-none-any.whl')
+    total = sum(item['size'] for _, _, item in items)
+    offset = 0
     for p, url, item in items:
-        fetch(p.name, p, url, item['sha256'])
+        fetch(p.name, p, url, item['sha256'], offset=offset, total=total)
+        offset += item['size']
+    print('Installing Python packages', flush=True)
     cmd = ['uv', 'pip', 'install', '--python', str(PYTHON), '--target', str(LIB)]
     subprocess.run(cmd + ['transformers==4.57.6', 'huggingface-hub==0.36.2',
                           'tiktoken==0.12.0', 'psutil>=6', 'numpy==2.2.6'], check=True)
     subprocess.run(cmd + ['--no-deps', str(wheel), 'accelerate==1.13.0'], check=True)
+    print('Checking YuE2 runtime', flush=True)
     subprocess.run([str(PYTHON), __file__, '--check'], check=True)
     (LIB / 'checked').touch()
 

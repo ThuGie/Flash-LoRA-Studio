@@ -24,11 +24,14 @@ def ready():
     except (OSError,ValueError):scores=False
     return dict(yue2=yue_render.ready(),luni=variants.ready("luni"),lvw=variants.ready("lvw"),stems=stems,analysis=analysis,scores=scores,**{k:flash_tools.installed(k) for k in flash_tools.PINS},**{k:king.ready(k) for k in king.PINS})
 
-def fetch(name,path,url,digest):
+def fetch(name,path,url,digest,*,offset=0,total=0):
+    def report(stage,n,limit):
+        print('INSTALL_PROGRESS',json.dumps(dict(stage=stage,file=str(path),done=offset+n,total=total or limit)),flush=True)
     p=ROOT/path
     p.parent.mkdir(parents=True,exist_ok=True)
     h=hashlib.sha256()
     if p.exists():
+        report('Checking existing file',0,p.stat().st_size)
         with p.open('rb') as f:
             while data:=f.read(2**20):h.update(data)
         if h.hexdigest()==digest:return
@@ -36,12 +39,16 @@ def fetch(name,path,url,digest):
     tmp=p.with_suffix('.part')
     print('Downloading',name,flush=True)
     with urllib.request.urlopen(url,timeout=180) as src,tmp.open('wb') as out:
+        limit=int(src.headers.get('Content-Length') or 0)
+        report('Downloading',0,limit)
         while data:=src.read(2**20):
             h.update(data)
             out.write(data)
-            if out.tell()%(16*2**20)==0:print(name,out.tell()//2**20,'MiB',flush=True)
+            if out.tell()%(16*2**20)==0:report('Downloading',out.tell(),limit)
+        report('Verifying checksum',out.tell(),limit)
     if h.hexdigest()!=digest:raise ValueError(name+' checksum mismatch')
     tmp.replace(p)
+    print('Verified',name,flush=True)
 
 def install(key):
     if key not in TOOLS:raise ValueError('Unknown component')
