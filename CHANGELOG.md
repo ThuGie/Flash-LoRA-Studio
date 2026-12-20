@@ -8,6 +8,11 @@ This project currently publishes changes on [main](https://github.com/ThuGie/Fla
 
 ## 2026-12-20
 
+### Installation progress · [`eb13de7`](https://github.com/ThuGie/Flash-LoRA-Studio/commit/eb13de7a7f8727113227d092d5f830d1cba6bc91)
+
+- Show a progress banner across Studio during optional component installation. Refresh every two seconds while installing.
+- Show combined YuE2 model file progress in MiB and percent, then display package installation and runtime checks separately.
+
 ### Dashboard and experimental YuE2 rendering · [`4aa89a8`](https://github.com/ThuGie/Flash-LoRA-Studio/commit/4aa89a85cc4ba5bf2cc13960d0889102d361dc7c)
 
 - Monitor splits Live, Queue and Log. Active rendering takes priority over past training metrics. The queue tab shows waiting jobs and hold status.
