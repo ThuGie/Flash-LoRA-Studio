@@ -789,16 +789,24 @@ function setupAudition(){
  $('#favoritesOnly').onchange=()=>$('#findSong').dispatchEvent(new Event('input'))
  $('#findSong').oninput=e=>{
   const q=e.target.value.trim().toLowerCase()
-  let count=0
-  for(const card of document.querySelectorAll('[data-song]')){
-   const f=files[+card.dataset.song],s=f.settings||{}
+  const previous=libraryResults
+  libraryResults=files.filter(f=>{
+   if(!f.id.endsWith('.wav'))return false
+   const s=f.settings||{}
    const m=catalog[f.id]||{}
    const hit=(!$('#playlistPick').value||m.playlist===$('#playlistPick').value)&&(!$('#favoritesOnly').checked||m.favorite)&&[m.tags,m.playlist,songTitle(f),s.options?.caption,s.options?.lyrics,s.adapter?.name,s.dit,s.lm_base].join(' ').toLowerCase().includes(q)
-   card.hidden=!hit
-   if(hit)count++
-  }
-  $('#sampleTotal').textContent='Samples · '+count
+   return hit
+  })
+  $('#sampleTotal').textContent='Samples · '+libraryResults.length
+  if(!$('#songCards').childElementCount||previous.length!==libraryResults.length||previous.some((x,i)=>x!==libraryResults[i]))renderCards(true)
  }
+ $('#moreSongs').onclick=()=>renderCards(false)
+ $('#findSong').oninput({target:$('#findSong')})
+ $('#songCards').addEventListener('toggle',e=>{
+  if(!e.target.open||!e.target.matches('.generationInfo'))return
+  const i=+e.target.closest('[data-song]').dataset.song
+  e.target.querySelector('pre').textContent=JSON.stringify(files[i].settings,null,2)
+ },true)
  const player=$('#abPlayer')
  if(!player)return
  for(const side of ['A','B'])$('#play'+side).onclick=()=>{
@@ -1067,9 +1075,34 @@ function compareAudio(f){
  <div class="between"><a download="${esc(wavName(f))}" href="/file?id=${url(f.id)}">Save WAV</a><a class="saveMP3" href="/convert?fmt=mp3&id=${url(f.id)}" download>Save MP3</a><a class="saveFlac" href="/convert?fmt=flac&id=${url(f.id)}" download>Save FLAC</a>${f.retake?btn('retake:'+index,'Retake from playhead','','compact'):''}${f.settings?btn('reuse:'+index,'Use settings','copy','compact'):''}</div>
  ${filterOptions().length?(available.length?`<div class="row"><label>Audio filter<select aria-label="Filter strength">${available.map(v=>`<option value="${v}" ${v===1?'selected':''}>${filterName(v)}</option>`).join('')}</select></label>${btn('filterWav:'+index,'Create version','audio-lines','compact')}</div>`:''):btn('settings','Get audio filters','download','compact')}</div>`
 }
+let libraryResults=[]
+function renderCards(reset){
+ const container=$('#songCards')
+ const old=[...container.querySelectorAll('[data-song]')]
+ const count=reset?0:old.length
+ const limit=Math.min(libraryResults.length,count+8)
+ const keep=new Map(old.map(card=>[files[+card.dataset.song],card]))
+ if(reset){
+  const wanted=new Set(libraryResults.slice(0,limit))
+  for(const [f,node] of keep)if(!wanted.has(f))node.remove()
+  container.querySelector(':scope > p')?.remove()
+ }
+ for(let i=count;i<limit;i++){
+  const f=libraryResults[i]
+  if(keep.has(f))continue
+  const next=container.children[i]
+  const target=next||container
+  target.insertAdjacentHTML(next?'beforebegin':'beforeend',`<div class="panel stack" data-song="${files.indexOf(f)}"><div class="between"><h3 class="file">${esc(songTitle(f)||'Untitled song')}</h3>${f.settings?btn('renameSong:'+files.indexOf(f),'Rename','pencil','compact'):''}<time>${new Date(f.date*1000).toLocaleString()}</time></div><p class="file">${esc(kingNames[f.settings?.lm_base]||'Flash')} · ${f.settings?.adapter?esc(f.settings.adapter.name)+' × '+esc(f.settings.adapter.scale):'No LM LoRA'} · ${esc(f.settings?.dit==='@lvw'?'LvW Music f4':f.settings?.dit||'Original DiT')}</p><p>${esc(f.settings?.options?.caption||'')}</p>${compareAudio(f)}<div class="songTools">${songTools(f,files.indexOf(f))}</div><details class="generationInfo"><summary>Generation settings</summary><pre></pre></details></div>`)
+ }
+ const more=$('#moreSongs')
+ more.hidden=limit>=libraryResults.length
+ more.textContent='Load more · '+limit+' of '+libraryResults.length
+ if(!limit)container.innerHTML='<p>No matching songs.</p>'
+ icons()
+}
 function library(){
  let wav=files.filter(f=>f.id.endsWith('.wav')),ad=files.filter(f=>f.id.endsWith('.safetensors'))
- return title('Library','Local samples and adapters',btn('refresh','Refresh','refresh-cw'))+audition(wav)+`<div class="grid"><div class="stack"><h2 id="sampleTotal">Samples · ${wav.length}</h2><div class="row"><select id="playlistPick" aria-label="Playlist"></select><button type="button" id="playListNow">Play results</button></div><label class="row"><input type="checkbox" id="favoritesOnly">Favorites only</label><label>Search songs<input id="findSong" type="search" placeholder="Song, lyrics, tags, playlist or adapter"></label>${wav.map(f=>`<div class="panel stack" data-song="${files.indexOf(f)}"><div class="between"><h3 class="file">${esc(songTitle(f)||'Untitled song')}</h3>${f.settings?btn('renameSong:'+files.indexOf(f),'Rename','pencil','compact'):''}<time>${new Date(f.date*1000).toLocaleString()}</time></div><p class="file">${esc(kingNames[f.settings?.lm_base]||'Flash')} · ${f.settings?.adapter?esc(f.settings.adapter.name)+' × '+esc(f.settings.adapter.scale):'No LM LoRA'} · ${esc(f.settings?.dit==='@lvw'?'LvW Music f4':f.settings?.dit||'Original DiT')}</p><p>${esc(f.settings?.options?.caption||'')}</p>${compareAudio(f)}<div class="songTools">${songTools(f,files.indexOf(f))}</div><details><summary>Generation settings</summary><pre>${esc(JSON.stringify(f.settings,null,2))}</pre></details></div>`).join('')}</div>
+ return title('Library','Local samples and adapters',btn('refresh','Refresh','refresh-cw'))+audition(wav)+`<div class="grid"><div class="stack"><h2 id="sampleTotal">Samples · ${wav.length}</h2><div class="row"><select id="playlistPick" aria-label="Playlist"></select><button type="button" id="playListNow">Play results</button></div><label class="row"><input type="checkbox" id="favoritesOnly">Favorites only</label><label>Search songs<input id="findSong" type="search" placeholder="Song, lyrics, tags, playlist or adapter"></label><div class="stack" id="songCards"></div><button type="button" id="moreSongs">Load more</button></div>
  <section class="panel"><h2>DiT adapters · ${ditFiles.length}</h2>${ditFiles.map((a,i)=>`<div class="line"><strong class="file">${esc(a.name)}</strong><p>${esc(a.tokenizer)} · ${a.merged?'Merged at '+a.scale:'Weights only'}</p><div class="between"><a href="/dit-file?id=${url(a.id)}">Download</a>${a.merged?btn('ditUse:'+i,'Use renderer','play','compact'):''}</div></div>`).join('')}<h2>LM adapters · ${ad.length}</h2>${ad.map(f=>`<div class="line"><div class="file">${esc(f.id)}<p>${esc(f.tokenizer)} · ${(f.size/1048576).toFixed(1)} MiB · ${new Date(f.date*1000).toLocaleDateString()}</p></div><div class="between pad"><a href="/file?id=${url(f.id)}">Download</a>${btn('use:'+files.indexOf(f),'Generate','play','compact')}</div></div>`).join('')}</section></div>`
 }
 
@@ -1112,7 +1145,7 @@ async function show(next){
  else if(page==='Analyzer')await analysis()
  else if(page==='Training')await training()
  else if(page==='Tools')await labPage()
- else if(page==='Generate'||page==='Library'){;[files,ditFiles,catalog]=await Promise.all([api('files'),api('adapters'),api('lab/music')]);view.innerHTML=page==='Generate'?generate():library();syncLyrics();syncKing();if(page==='Generate')initCovers();else setupAudition()}
+ else if(page==='Generate'||page==='Library'){;const inventory=await Promise.all([api('files'),api('adapters'),api('lab/music')]);if(page!==next)return;[files,ditFiles,catalog]=inventory;view.innerHTML=page==='Generate'?generate():library();syncLyrics();syncKing();if(page==='Generate')initCovers();else setupAudition()}
  else view.innerHTML=title('Settings','Installed components and local preferences')+`<div class="grid"><div class="stack"><section class="panel stack"><h2>Optional downloads</h2><p>Install once on this computer. Existing files are reused.</p><div id="tools"></div><p><a href="https://acemusic.ai" target="_blank" rel="noopener">ACE Music</a> v1 Flash · <a href="https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter/blob/main/LICENSE-ACE-Music-v1-Flash" target="_blank" rel="noopener">Community license</a> · Copyright © 2026 TimeDomain, Inc. All Rights Reserved.</p></section><section class="panel stack"><h2>Automatic captions</h2><p>Optional ACE-Step Captioner for Windows. The separate download needs about 7.5 GB on disk. It listens locally to tracks of at least 20 seconds. Existing captions and custom lyrics are preserved.</p><div id="download"></div>${state.captioner?btn('page:Datasets','Open datasets','library'):btn('install','Download captioner','download','primary')}<div id="busy"></div></section><section class="panel"><h2>Local workspace</h2>${line('Engine','ACE Music V1 Flash')+line('Tokenizers',Object.keys(state.presets).length+' supported')+line('Network','Loopback only')+line('Free disk',state.free+' GiB')}<p>Community tokenizer for research, learning and personal projects only.</p></section></div><section class="panel stack"><h2>Monitoring</h2>${select('Refresh interval in seconds','interval',['5','10','30','60'],localStorage.interval||'10')}<p>Refreshes measurements locally. Closing this page leaves the worker running.</p></section></div>`
  chromeUI();icons();window.scrollTo(0,0)
 }

@@ -505,7 +505,29 @@ def status(n:str=''):
     return dict(render_progress=progress,components=components.ready(),selected=n,dit_models=[p.parent.parent.name for p in J.glob('*/merged/ready.json')],queue=queue,presets=PRESETS,stem_progress=stem_progress,job=running,last=current,exit=proc.poll() if proc else None,paused=(w/'pause').exists() or (w/'dit/pause').exists(),gpu=gpu,ram=psutil.virtual_memory().percent,free=round(shutil.disk_usage(R).free/2**30,1),jobs=available,live_runs=live,config=cfg,datasets=[p.parent.name for p in D.glob('*/tracks.json')],tracks=len(read(tracksfile)) if n else 0,events=rows[-5000:],captioner=captioner.installed(),download=round(100*captioner.fetched_bytes()/captioner.total_bytes()),log=tail(R/'logs'/('analyzer.txt' if running.get('action')=='Analyzing' and proc is None else 'run.txt' if running.get('action')=='External run' or (not current and w==R) else 'studio.txt')))
 @app.get('/files')
 def inventory():
-    return [dict(tokenizer=PRESETS.get(read(J/k.split('/')[1]/'configs/training.json').get('tokenizer','flash-audiotok-lm'),'Other') if k.startswith('projects/') else 'HoppouAI LM',trigger=read(J/k.split('/')[1]/'configs/training.json').get('trigger','') if k.startswith('projects/') else '',mp3=mp3_levels(p) if p.name=='music.wav' else [],filtered=filtered(p) if p.name=='music.wav' else [],id=k,retake=p.name=='music.wav' and all((p.parent/f).is_file() for f in ('state.npz','audio.f32','events.jsonl','settings.json')),size=p.stat().st_size,date=p.stat().st_mtime,settings=read(p.parent/'settings.json') if p.suffix=='.wav' and (p.parent/'settings.json').exists() else None) for k,p in files().items()]
+    records=[]
+    configs={}
+    for key,p in files().items():
+        cfg={}
+        if key.startswith('projects/'):
+            run=key.split('/')[1]
+            if run not in configs:configs[run]=read(J/run/'configs/training.json')
+            cfg=configs[run]
+        try:
+            stat=p.stat()
+            names=set()
+            if p.name=='music.wav':
+                with os.scandir(p.parent) as entries:
+                    names={entry.name for entry in entries if entry.is_file()}
+            settings=read(p.parent/'settings.json') if 'settings.json' in names else None
+        except FileNotFoundError:continue
+        except ValueError:settings=None
+        records.append(dict(id=key,size=stat.st_size,date=stat.st_mtime,settings=settings,
+            tokenizer=PRESETS.get(cfg.get('tokenizer','flash-audiotok-lm'),'Other'),trigger=cfg.get('trigger',''),
+            mp3=[v for v in (0,.5,1.,1.5,'luni') if version_file(p,v,'mp3').name in names],
+            filtered=[v for v in (.5,1.,1.5,'luni') if version_file(p,v,'wav').name in names],
+            retake={'state.npz','audio.f32','events.jsonl','settings.json'}<=names))
+    return records
 @app.get('/adapters')
 def adapters():
     out=[]

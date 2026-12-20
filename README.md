@@ -68,6 +68,12 @@ Training previews include total training minutes, training and held-out counts, 
 
 Thanks to [kenna36](https://github.com/kenna36/Flash-LoRA-Studio) for exploring cover mode and [Lucere Frequenza Studio](https://github.com/Estylon/Lucere-Frequenza-Studio) for the listening workflow inspiration. See the [feature review](docs/feature-review.md) for limitations.
 
+### Library
+
+Library opens with eight songs. **Load more** adds another eight. Search and **Play results** use all matching songs, including ones you have not scrolled to yet.
+
+![Library with playlist controls, sample playback and adapter downloads](docs/library.png)
+
 ## Generate and share settings
 
 Choose a **Genre preset** such as Rap or Reggae to set an editable BPM and key. **Custom** lets you set your own.

@@ -26,8 +26,7 @@ function persistentPlayer(){
  },true)
 }
 function playList(){
- const playlist=$('#playlistPick').value
- const list=files.filter(f=>f.id.endsWith('/music.wav')&&(!playlist||catalog[f.id]?.playlist===playlist)&&!document.querySelector('[data-song="'+files.indexOf(f)+'"]')?.hidden)
+ const list=libraryResults.slice()
  if(!list.length)throw Error('No matching songs.')
  const next=()=>{
   const song=list.shift()
