@@ -232,6 +232,7 @@ const metricTips={
  'DiT flow loss':'Error in the DiT training objective. Compare within the same run and listen to saved samples.',
  Epoch:'One pass through the current training split. Refit has its own epoch count.',
  'Optimizer step':'A weight update after accumulating gradients. This can cover several examples.',
+ 'Elapsed time':'Wall time since the run started, including preparation, previews, pauses and final refit. Older runs use the first and last available timestamps.',
  'Time left in phase':'Estimate from recent step times. Later phases and previews may add time.',
  'Validation loss':'Error on held-out tracks. Use this with listening tests to judge generalization.',
  'Training loss':'Error on training examples. Lower values alone do not guarantee better sound.',
@@ -398,6 +399,29 @@ async function restoreRun(){
  restoreDraft={name,dataset:datasetName,settings:d}
  await show('Training')
 }
+function elapsedClock(seconds){
+ const t=Math.max(0,Math.floor(seconds)),pad=n=>String(n).padStart(2,'0')
+ return Math.floor(t/3600)+':'+pad(Math.floor(t/60)%60)+':'+pad(t%60)
+}
+function runElapsed(s,name,active){
+ const matches=j=>j.action==='Training'&&j.name===name&&Number.isFinite(j.started)
+ const live=s.queue?.running
+ const previous=(s.queue?.history||[]).filter(matches)
+ const first=s.events.find(e=>e.time>0)?.time
+ const last=s.events.findLast(e=>e.time>0)?.time
+ const start=Math.min(first||Infinity,...previous.map(j=>j.started),active&&live&&matches(live)?live.started:Infinity)
+ if(!Number.isFinite(start))return '—'
+ if(!active){
+  const end=Math.max(last||0,...previous.map(j=>j.finished||0))
+  return end>start?elapsedClock(end-start):'—'
+ }
+ return `<span id="runElapsed" data-start="${start}">${elapsedClock(Date.now()/1000-start)}</span>`
+}
+setInterval(()=>{
+ const clock=document.getElementById('runElapsed')
+ if(clock&&!document.hidden)clock.textContent=elapsedClock(Date.now()/1000-Number(clock.dataset.start))
+},1000)
+
 function monitor(){
  monitorLayout()
  const queue=$('#queueDisplay')
@@ -457,7 +481,7 @@ function monitor(){
  const showJob=!s.render_progress&&(s.job.action&&!['Training','External run'].includes(s.job.action)||s.exit||s.log.includes('pipeline |'))
  const logMessage=s.log.trim().split('\n').at(-1)?.slice(-200)
  $('#overview').innerHTML=`${showJob?`<section class="panel"><div class="between"><h2>${esc(s.exit?'Job failed':s.job.action==='External run'?'Rendering samples':s.job.action||'Last job')}</h2>${btn('page:Library','Open library','folder-open','compact')}</div><p class="file">${esc(logMessage)}</p></section>`:''}<section class="panel"><div class="between"><h2>${esc(run)} · ${esc(state.presets[state.config?.tokenizer||'flash-audiotok-lm'])} <span class="muted">/ ${fin?'All songs':refit||val.length?'Validation run':'Training'}</span></h2><div class="row"><span class="${active||done?'good':'muted'} dot">${status}</span>${controls}</div></div>
- ${phases}<div class="stats">${stat('Epoch',(last?.epoch??'—')+' <span class="muted">/ '+(fin?best||s.config.epochs:s.config.epochs)+'</span>') }${stat('Optimizer step',k+' <span class="muted">/ '+(total||'—')+'</span>')}${stat(s.config.dit_only?'DiT flow loss':'Music loss',last?.loss.toFixed(4)??'—')}${stat('Time left in phase',done?'Finished':active&&total&&k>=total?'Finishing':active&&eta?'~'+time(eta):active?'Estimating…':'—')}</div>
+ ${phases}<div class="stats">${stat('Epoch',(last?.epoch??'—')+' <span class="muted">/ '+(fin?best||s.config.epochs:s.config.epochs)+'</span>') }${stat('Optimizer step',k+' <span class="muted">/ '+(total||'—')+'</span>')}${stat(s.config.dit_only?'DiT flow loss':'Music loss',last?.loss.toFixed(4)??'—')}${stat('Elapsed time',runElapsed(s,run,active))}${stat('Time left in phase',done?'Finished':active&&total&&k>=total?'Finishing':active&&eta?'~'+time(eta):active?'Estimating…':'—')}</div>
  <progress value="${done?100:p}" max="100"></progress><div class="between muted"><span>${s.tracks} tracks · Rank ${s.config.rank} · ${s.config.dit_only?'FP32':'FP16'}</span><span>${done&&p<100?'Early stop · ':''}${p.toFixed(1)}% of scheduled steps</span></div></section>
  <div class="charts">
  <section class="panel"><div class="between"><h2>Loss by step</h2><span class="muted">${pace.length?mean(pace).toFixed(1)+' s/step':'Waiting for timing'}</span></div>
