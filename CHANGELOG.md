@@ -8,6 +8,8 @@ This project currently publishes changes on [main](https://github.com/ThuGie/Fla
 
 ## 2026-12-22
 
+- Added a per-song Flash plan description override with optional score and music prompt replacement, validation and preset support.
+
 - Added optional Vulkan FP16 for the Flash LM, with local conversion that matches the Transformers loop-state table. The staged PyTorch DiT and decoder stay in use. Transformers remains the default.
 - Added live Flash preview with manual playback and a whole-song switch. Both modes retain the normal Library export.
 - Added browser defaults and per-song settings for the LM backend, live audio and audio worker VRAM budget.

@@ -19,6 +19,10 @@ Keep the same lyrics, seed, base LM and audio renderer while comparing checkpoin
 - **Generate → Vulkan FP16 language model** uses that LM with your selected Flash LM LoRA and PyTorch DiT, including a merged DiT LoRA. It can produce a different take at the same seed. Incompatible routes, score covers and retakes use Transformers. If the driver or Vulkan worker fails during a render, retry with Vulkan off. Transformers is the default.
 - **Generate → GPU memory** sets the staged audio worker's VRAM budget. Lower it to leave VRAM for other apps. Long songs may need more memory, and a budget is a cap with no guarantee that a given song will fit. To keep preferences between songs, set defaults in **Settings → New songs**. Export settings to share per-song choices.
 
+### Flash plan description
+
+Open **Generate → Flash plan description override** to supply the description used in the music plan and as the DiT condition. The optional prompt checkbox also uses that description in the score and music prompts. Leave the field blank to keep Flash's generated description. The override accepts up to 2,048 characters. With prompt replacement, the description, lyrics, and headings must fit 4,096 characters. The description guides vocal delivery. Results vary.
+
 ## What can I train?
 
 | Target | What it changes |

@@ -4,7 +4,7 @@ from typing import Literal
 import json,sys,os,re,hashlib,time,threading,subprocess,shutil,uuid,psutil
 from fastapi import FastAPI,HTTPException,UploadFile
 from fastapi.responses import FileResponse,JSONResponse,Response
-from pydantic import BaseModel,Field
+from pydantic import BaseModel,Field,StrictBool
 import soundfile as sf
 R=Path(__file__).resolve().parents[1]
 os.chdir(R)
@@ -793,6 +793,8 @@ class Render(BaseModel):
     dit:str=''
     adapter:str=''
     scale:float=Field(ge=0,le=2)
+    plan_caption:str=Field(default="",max_length=2048)
+    plan_caption_prompt:StrictBool=False
     caption:str=Field(min_length=1,max_length=3200)
     lyrics:str=Field(max_length=4000)
     duration:int=Field(ge=10,le=600)
@@ -879,6 +881,20 @@ def queue_renders(entries,branch=None,code_source=''):
     check(1<=len(entries)<=12,'Queue between 1 and 12 songs at once.')
     checked=set()
     for d in entries:
+        d.plan_caption = " ".join(d.plan_caption.split())
+        if d.plan_caption or d.plan_caption_prompt:
+            check(d.lm_base == 'flash' and d.audio_route != 'yue2',
+                  'Plan description override requires the original Flash LM and Flash audio.')
+            if str(R/'engine') not in sys.path:
+                sys.path.append(str(R/'engine'))
+            try:
+                from acemusic.options import validate_options
+                validate_options(dict(caption=d.caption, lyrics=d.lyrics, plan_caption=d.plan_caption,
+                                      plan_caption_prompt=d.plan_caption_prompt))
+            except ImportError as error:
+                raise HTTPException(400,'Update the Flash engine with Setup.bat before editing plans.') from error
+            except ValueError as error:
+                raise HTTPException(400,str(error)) from error
         d.score=d.score.strip()
         check(d.score or not (d.score_semitones or d.score_octaves),'Load a score before shifting it.')
         if not d.score:continue

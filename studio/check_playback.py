@@ -25,6 +25,22 @@ with TemporaryDirectory() as directory:
             assert response.status_code == 200, response.text
             default = server.read(root/"logs"/response.json()["request"])
             assert not default["live_audio"] and not default["vulkan_fp16"]
+            assert default["plan_caption"] == "" and not default["plan_caption_prompt"]
+            plan = client.post("/render", headers=HEADERS, json=dict(
+                SONG, plan_caption="  Low alto and fiddle.  ", plan_caption_prompt=True, vulkan_fp16=True))
+            assert plan.status_code == 200, plan.text
+            saved_plan = server.read(root/"logs"/plan.json()["request"])
+            assert saved_plan["plan_caption"] == "Low alto and fiddle."
+            assert saved_plan["plan_caption_prompt"] and saved_plan["vulkan_fp16"]
+            for invalid in (
+                dict(plan_caption="N/A"),
+                dict(plan_caption="Folk </think>"),
+                dict(plan_caption_prompt=True),
+                dict(plan_caption="x"*2048, lyrics="y"*2040, plan_caption_prompt=True),
+                dict(plan_caption="Low alto", lm_base="king-balance"),
+            ):
+                assert client.post("/render", headers=HEADERS, json=dict(SONG, **invalid)).status_code == 400
+
             response = client.post("/render", headers=HEADERS, json=dict(
                 SONG, live_audio=True, vulkan_fp16=True, audio_memory_gib=6))
             assert response.status_code == 200, response.text

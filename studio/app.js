@@ -931,6 +931,13 @@ function generate(){
  ${num('Plan temperature','plan_temp',v.sampling?.plan?.temperature??1,.05,2,.01)}${num('Score temperature','abc_temp',v.sampling?.abc?.temperature??.7,.05,2,.01)}
  <input name="cfg_scale" type="hidden" value="1">${num('Temperature','temperature',m.temperature??1,.05,2,.01)}${num('Top K','top_k',m.top_k??100,1,1000)}${num('Top P','top_p',m.top_p??.95,.01,1,.01)}${num('Repetition penalty','penalty',m.penalty??1.2,1,2,.01)}${num('Penalty window','window',m.window??50,0,100)}
  </div>${check('Generate ABC score first','abc',v.abc)}<p id="lmNote"></p></details></section>
+ <section class="composePart"><details class="advanced" ${v.plan_caption?'open':''}><summary>Flash plan description override</summary>
+ <p>Leave this blank to keep Flash’s generated description. Enter a description to use it in the music plan and as the DiT condition.</p>
+ <label class="wide">Exact plan description<textarea name="plan_caption" maxlength="2048" rows="3">${esc(v.plan_caption||'')}</textarea></label>
+ <div class="row"><button id="copyPlanCaption" type="button" class="compact">Copy style description</button><button id="clearPlanCaption" type="button" class="compact">Clear override</button></div>
+ ${check('Also use this description in the score and music prompts','plan_caption_prompt',v.plan_caption_prompt)}
+ <small>Original Flash LM only. The optional prompt replacement must fit 4,096 characters with lyrics and headings. A description can guide vocal expression, but results vary.</small>
+ </details></section>
  <section class="composePart"><h2>${icon('headphones')}Output</h2>
  ${filterOptions().length?drop('Additional filtered copy','hissyfilter',[['0','Off'],...filterOptions().map(x=>[String(x),filterName(x)])],String(draft?.hissyfilter||0)):btn('settings','Get audio filters','download','compact')}
  ${state.components?.vulkan?check('Vulkan FP16 language model','vulkan_fp16',draft?.vulkan_fp16??(!draft&&localStorage.defaultVulkan==='true')):''}
@@ -944,10 +951,26 @@ function generate(){
  <div class="renderBar"><div id="modelSummary" aria-live="polite"></div><div class="renderAction"><div id="busy"></div>${submit('Generate audio','audio-lines')}</div></div>
  </form>`
 }
+document.addEventListener('click',e=>{
+ const button=e.target.closest('#copyPlanCaption,#clearPlanCaption')
+ if(!button)return
+ const fields=button.closest('#render').elements
+ if(button.id==='copyPlanCaption'){
+  fields.plan_caption.value=fields.caption.value.trim()
+ }else{
+  fields.plan_caption.value=''
+  fields.plan_caption_prompt.checked=false
+ }
+ fields.plan_caption.dispatchEvent(new Event('input',{bubbles:true}))
+})
 function updateComposition(){
  const f=$('#render')
  if(!f)return
- const {lyrics,caption,instrumental,adapter,scale}=f.elements
+ const {lyrics,caption,instrumental,adapter,scale,plan_caption,plan_caption_prompt}=f.elements
+ if(plan_caption&&plan_caption_prompt){
+  plan_caption_prompt.disabled=!plan_caption.value.trim()
+  if(plan_caption_prompt.disabled)plan_caption_prompt.checked=false
+ }
  const silent=instrumental.checked
  $('#lyricEditor').hidden=silent
  const length=chars(caption.value)+(silent?14:chars(lyrics.value.trim()))
@@ -1043,6 +1066,8 @@ function fitSong(){
 function fOutput(){return $('#render').elements.save_mp3.checked?'WAV + MP3':'WAV'}
 async function queueComposition(d){
  d.cfg_scale=1;d.yue_steps=Number(d.yue_steps||16)
+ if((d.plan_caption?.trim()||d.plan_caption_prompt)&&(d.lm_base!=='flash'||d.audio_route==='yue2'))
+  throw Error('Plan description override requires the original Flash LM and Flash audio.')
  if(d.audio_route==='yue2'){d.dit='';d.hissyfilter=0}
  if(d.dit!=='@lvw')d.lvw_refine=false
  if(d.dit!=='@lvw')d.lvw_refine=false
@@ -1071,7 +1096,7 @@ function exportSettings(kind,settings){
 function writeGeneration(){
  const d={}
  for(const el of $('#render').elements){
-  if(!el.name||(!$('#shareText').checked&&['song_title','caption','lyrics','score','score_octaves','score_semitones'].includes(el.name)))continue
+  if(!el.name||(!$('#shareText').checked&&['song_title','caption','lyrics','score','score_octaves','score_semitones','plan_caption','plan_caption_prompt'].includes(el.name)))continue
   d[el.name]=el.type==='checkbox'?el.checked:el.value
  }
  d.genre=$('#genre').value
@@ -1108,6 +1133,7 @@ async function readGeneration(file){
  if(missing.length&&!confirm('Unavailable here: '+missing.join(', ')+'. Use the default choices for these settings?'))return
  if(!f.isConnected||dirty&&!confirm('Replace the current settings with this preset?'))return
  for(const [el,value] of updates)if(el.type==='checkbox')el.checked=value;else el.value=value
+ if(f.elements.plan_caption.value)f.elements.plan_caption.closest('details').open=true
  const genre=$('#genre'),tag=Object.hasOwn(styles,d.genre)?d.genre:''
  const prev=genreTag(genre.dataset.last)
  if(!Object.hasOwn(d,'caption')&&prev&&genre.dataset.tagged==='true'){
