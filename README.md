@@ -12,6 +12,13 @@ A local Windows workbench for training **ACE Music v1 Flash** LoRAs. Prepare you
 
 Keep the same lyrics, seed, base LM and audio renderer while comparing checkpoints. For a renderer comparison, open **Library → Render the same music codes**. This reuses the saved performance. **Generate** offers Flash, YuE2 or both when YuE2 is installed. A Flash DiT adapter applies only to the Flash audio. A single training song can capture its melody and phrasing without reliably preserving the singer’s timbre.
 
+## Generation speed and live audio
+
+- **Generate → Live audio · Flash** adds a manual **Play live preview** button to Generate and Monitor. The LM produces music tokens first. Playback starts as the staged DiT and decoder finish audio windows. Turn it off for whole-song rendering. Finished WAV and optional MP3 files still appear in Library.
+- **Settings → Optional downloads → Vulkan FP16 LM** installs the matching ACE Vulkan worker and converts your existing base LM locally. Allow **16 GiB free during setup**, including Studio's reserve. The converted model takes about **4 GB**. This option requires Windows, a Vulkan driver, and an NVIDIA GPU with compute capability 7.5 or newer and at least 8 GiB. Speed and memory usage depend on the GPU and song length.
+- **Generate → Vulkan FP16 language model** uses that LM with your selected Flash LM LoRA and PyTorch DiT, including a merged DiT LoRA. It can produce a different take at the same seed. Incompatible routes, score covers and retakes use Transformers. If the driver or Vulkan worker fails during a render, retry with Vulkan off. Transformers is the default.
+- **Generate → GPU memory** sets the staged audio worker's VRAM budget. Lower it to leave VRAM for other apps. Long songs may need more memory, and a budget is a cap with no guarantee that a given song will fit. To keep preferences between songs, set defaults in **Settings → New songs**. Export settings to share per-song choices.
+
 ## What can I train?
 
 | Target | What it changes |

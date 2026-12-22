@@ -23,6 +23,9 @@ function preferences(){
  select('Controls','controls',['Beginner','Advanced'],localStorage.experience==='simple'?'Beginner':'Advanced')+
  '</div></section><section class="panel stack"><h2>New songs</h2><p>Imported settings and retakes keep their own values.</p>'+
  select('Default length in seconds','defaultLength',['30','60','90','120','180','240'],localStorage.defaultLength||'30')+
+ check('Live audio on new Flash songs','defaultLiveAudio',localStorage.defaultLiveAudio==='true')+
+ (state?.components?.vulkan?check('Use Vulkan FP16 for new Flash songs','defaultVulkan',localStorage.defaultVulkan==='true'):'')+
+ select('Default audio worker VRAM budget (GiB)','defaultAudioMemory',['4','6','8.5','10','12','16','24'],localStorage.defaultAudioMemory||'8.5')+
  check('Also save a 320 kbps MP3','defaultMP3',localStorage.defaultMP3==='true')+'</section>'
 }
 function modeButton(){

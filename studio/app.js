@@ -933,6 +933,12 @@ function generate(){
  </div>${check('Generate ABC score first','abc',v.abc)}<p id="lmNote"></p></details></section>
  <section class="composePart"><h2>${icon('headphones')}Output</h2>
  ${filterOptions().length?drop('Additional filtered copy','hissyfilter',[['0','Off'],...filterOptions().map(x=>[String(x),filterName(x)])],String(draft?.hissyfilter||0)):btn('settings','Get audio filters','download','compact')}
+ ${state.components?.vulkan?check('Vulkan FP16 language model','vulkan_fp16',draft?.vulkan_fp16??(!draft&&localStorage.defaultVulkan==='true')):''}
+ ${check('Live audio · Flash','live_audio',draft?.live_audio??(!draft&&localStorage.defaultLiveAudio==='true'))}
+ <small>Live preview starts during Flash audio rendering. Whole-song mode can finish sooner. Vulkan keeps the same DiT and can produce a different take at the same seed.</small>
+ <details class="advanced"><summary>GPU memory</summary>
+ ${num('Audio worker VRAM budget (GiB)','audio_memory_gib',draft?.audio_memory_gib??Number(localStorage.defaultAudioMemory||8.5),4,24,.5)}
+ <small>Reduce the audio worker budget to leave memory for other apps. Very low budgets can fail on long renders.</small></details>
  ${check('Save MP3 too · 320 kbps','save_mp3',draft?.save_mp3??(!draft&&localStorage.defaultMP3==='true'))}</section>
  </div>
  <div class="renderBar"><div id="modelSummary" aria-live="polite"></div><div class="renderAction"><div id="busy"></div>${submit('Generate audio','audio-lines')}</div></div>
@@ -1224,6 +1230,7 @@ async function show(next){
 const extras={
  adam8:['8-bit AdamW','Optional bitsandbytes optimizer for LM training. Installation tests an update on this GPU.','400 MB','Training'],
  lvw_head:['LvW residual correction','Experimental PyTorch correction for LvW f4 only. Select four Euler steps and CFG 1.','3 KB','Generate'],
+ vulkan:['Vulkan FP16 LM','Optional faster Flash LM. Uses the corrected loop state, keeps the PyTorch DiT and supports Flash LM LoRAs.','4 GB installed · 16 GiB free for setup','Generate'],
  yue2:['YuE2 renderer (experimental)','Render saved Flash codes as a separate WAV. Uses the original composition and replaces the Flash DiT. Older GPUs may be very slow.','8.5 GB','Library'],
  luni:['Luni Studio','Use SpecRefiner for high-frequency filtering in Generate or Library, and SpecEncoder for DiT training. Includes pinned model code.','263 MB','Generate'],
  lvw:['LvW Music f4','Optional four-step Euler renderer for faster previews. Replaces the selected DiT.','5.88 GB','Generate'],
@@ -1243,6 +1250,7 @@ function toolCards(){
  if(install)install.disabled=!!locked
  if(!state.components){box.textContent='Reconnect to the updated Studio server to manage downloads.';return}
  const html=Object.entries(extras).map(([key,[label,desc,size,tab]])=>{
+  if(key==='vulkan'&&!state.vulkan_supported)return '<section class="extra"><strong>Vulkan FP16 LM</strong><p>Requires Windows, a Vulkan driver, and an NVIDIA SM 7.5+ GPU with at least 8 GiB.</p></section>'
   const ready=state.components[key],running=state.job.action==='Installing'&&state.job.name===key
   const failed=!ready&&state.exit&&state.last?.action==='Installing'&&state.last.name===key
   if(key==='analysis'&&!state.components.stems)size='2.3 GB'
@@ -1253,9 +1261,97 @@ function toolCards(){
  }).join('')+(locked?'<p>Downloads are available when the current job and queue finish.</p>':'')
  if(box.dataset.last!==html){box.innerHTML=html;box.dataset.last=html;icons()}
 }
+// Keep the preview player outside the progress card, which is repainted on each status update.
+let livePlayer
+function paintLiveAudio(box){
+ let panel=box.parentNode.querySelector('#liveAudio')
+ if(panel)return
+ disconnectLiveAudio()
+ panel=document.createElement('section')
+ panel.id='liveAudio'
+ panel.className='panel'
+ panel.hidden=true
+ panel.innerHTML='<button type="button">Play live preview</button> <span role="status"></span>'
+ box.after(panel)
+ const player={panel, button:panel.querySelector('button'), status:panel.querySelector('span'),
+   request:'', offset:0, next:0, context:null, timer:null}
+ livePlayer=player
+ player.button.onclick=async()=>{
+  if(player.context){stopLiveAudio(player);return}
+  try{
+   player.context=new AudioContext()
+   await player.context.resume()
+   player.button.textContent='Stop live preview'
+   player.status.textContent='Buffering…'
+  }catch{
+   stopLiveAudio(player)
+   player.status.textContent='Audio playback is unavailable in this browser.'
+  }
+ }
+ pollLiveAudio(player)
+}
+function stopLiveAudio(player){
+ player.context?.close().catch(()=>{})
+ player.context=null
+ player.offset=player.next=0
+ player.button.textContent='Play live preview'
+}
+function disconnectLiveAudio(){
+ if(!livePlayer)return
+ clearTimeout(livePlayer.timer)
+ stopLiveAudio(livePlayer)
+ livePlayer=null
+}
+async function pollLiveAudio(player){
+ if(livePlayer!==player)return
+ if(!player.panel.isConnected){disconnectLiveAudio();return}
+ let delay=1500
+ try{
+  const ctx=player.context
+  if(ctx&&player.next-ctx.currentTime>4){delay=500;return}
+  const request=ctx?player.request:''
+  const response=await fetch('/live-audio?request='+encodeURIComponent(request)+'&offset='+player.offset,{cache:'no-store'})
+  if(!response.ok)throw Error('Live audio unavailable')
+  if(response.headers.get('Content-Type')?.startsWith('application/octet-stream')){
+   const pcm=new Float32Array(await response.arrayBuffer())
+   if(ctx!==player.context||livePlayer!==player||
+      response.headers.get('X-Audio-Request')!==player.request)return
+   const frames=pcm.length/2, audio=ctx.createBuffer(2,frames,48000)
+   for(let channel=0;channel<2;channel++){
+    const samples=audio.getChannelData(channel)
+    for(let i=0;i<frames;i++)samples[i]=pcm[2*i+channel]
+   }
+   const source=ctx.createBufferSource()
+   source.buffer=audio
+   source.connect(ctx.destination)
+   const start=Math.max(ctx.currentTime+.12,player.next)
+   source.start(start)
+   player.next=start+audio.duration
+   player.offset+=frames
+   player.status.textContent='Playing live preview'
+   delay=100
+  }else{
+   const data=await response.json()
+   if(livePlayer!==player)return
+   if(data.request!==player.request){
+    stopLiveAudio(player)
+    player.request=data.request||''
+   }
+   player.panel.hidden=data.status==='idle'
+   player.button.hidden=data.status==='fallback'
+   player.status.textContent=data.status==='fallback'?'Live audio is unavailable for this workflow. The final song will appear in Library.':
+      player.next>(player.context?.currentTime??0)?'Playing live preview':'Waiting for the next Flash audio window…'
+  }
+ }catch{
+  if(!player.panel.hidden)player.status.textContent='Connection interrupted. Retrying…'
+ }finally{
+  if(livePlayer===player)player.timer=setTimeout(()=>pollLiveAudio(player),delay)
+ }
+}
 function paintRender(){
  const box=$('#renderProgress')
  if(!box)return
+ paintLiveAudio(box)
  const r=state.render_progress
  if(r&&r.id&&box.dataset.job===r.id&&!r.failed){
   r.percent=Math.max(r.percent,Number(box.dataset.percent)||0)
@@ -1529,7 +1625,7 @@ document.onchange=async e=>{
  if(t.id==='historyView')return selectHistory(t.value==='archive')
  if(t.id==='run')return selectHistory(archiveMode,t.value)
  if(t.id==='dataset'){if(dirty&&!confirm('Discard unsaved edits?')){t.value=dataset;return}dataset=t.value;idx=0;dirty=false;await datasets()}
- if(['interval','theme','accent','landing','defaultLength','defaultMP3'].includes(t.name)){
+ if(['interval','theme','accent','landing','defaultLength','defaultMP3','defaultLiveAudio','defaultVulkan','defaultAudioMemory'].includes(t.name)){
   localStorage[t.name]=t.type==='checkbox'?t.checked:t.value
   appearance()
  }

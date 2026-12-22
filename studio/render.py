@@ -6,6 +6,10 @@ os.environ.update(ACEMUSIC_LOW_VRAM='1',ACEMUSIC_ENCODER_BITS='0')
 from acemusic import generate,lora
 req=json.loads(Path(sys.argv[1]).read_text('utf8'))
 route=req.pop('audio_route','flash')
+live_audio=req.pop('live_audio',False)
+vulkan_fp16=req.pop('vulkan_fp16',False)
+memory_gib=req.pop('audio_memory_gib',8.5)
+os.environ['ACEMUSIC_AUDIO_VRAM_GIB']=str(memory_gib)
 yue_steps=req.pop('yue_steps',16)
 source=req.pop('code_source','')
 refine=req.pop('lvw_refine',False)
@@ -30,6 +34,15 @@ if refine:
     os.environ['FLASH_STUDIO_LVW_HEAD']=str(Path('models/lvw-correction/refine.safetensors').resolve())
 else:
     os.environ.pop('FLASH_STUDIO_LVW_HEAD',None)
+streaming=bool(live_audio and route=='flash' and lm_base=='flash' and dit!='@lvw' and not branch and not source)
+if live_audio and not streaming:
+    print('Live audio is unavailable for this workflow. Rendering the complete song.',flush=True)
+import vulkan
+use_vulkan=bool(vulkan_fp16 and vulkan.settings_allowed(route,lm_base,dit,score=bool(req.get('score')),
+                                                      retake=bool(branch),codes=bool(source))
+                and vulkan.ready() and vulkan.supported())
+if vulkan_fp16 and not use_vulkan:
+    print('Vulkan FP16 is unavailable for this workflow. Using Transformers FP16.',flush=True)
 if lm_base!='flash' or dit=='@lvw':
     import king
     model_view=king.assemble(lm_base,models,dit=='@lvw')
@@ -41,7 +54,7 @@ info=lora.configure(Path(adapter).resolve() if adapter and scale else None,scale
 req['sampling']={'music':{k:req.pop(k) for k in ('temperature','top_k','top_p','penalty','window')}}
 req['sampling']['plan']={'temperature':req.pop('plan_temp',1)}
 req['sampling']['abc']={'temperature':req.pop('abc_temp',.7)}
-opts=generate.validate_options(dict(**req,music=True,fixed_window=True,streaming=False))
+opts=generate.validate_options(dict(**req,music=True,fixed_window=True,streaming=streaming))
 request=Path(sys.argv[1])
 scheduled=request.name.startswith('sample-')
 label=request.parents[1].name+' - '+request.stem[7:] if scheduled else ''
@@ -69,7 +82,10 @@ if os.environ.get('FLASH_RESTORE'):
     generate.Session=lambda root,options:restored
 def validated(_):return opts
 generate.validate_options=validated
-sys.argv=['generate','--models',str(models.resolve()),'--backend','pytorch','--lm-backend','transformers','--staged','--lm-device','cuda','--audio-device','cuda','--whole-song','--caption',opts['caption'],'--out',str(folder)]
+sys.argv=['generate','--models',str(models.resolve()),'--backend','pytorch','--lm-backend','transformers','--staged','--lm-device','cuda','--audio-device','cuda','--caption',opts['caption'],'--out',str(folder)]
+if not streaming:sys.argv.append('--whole-song')
+if use_vulkan:vulkan.configure(sys.argv,models)
+
 if source:
     saved=Path(source).with_name('settings.json')
     if saved.is_file():info=json.loads(saved.read_text('utf8')).get('adapter')
@@ -81,6 +97,6 @@ if route=='yue2':
 generate.main()
 targets=[codes.directory/'music.wav'] if route=='yue2' else set(folder.glob('*/music.wav'))-before
 for wav in targets:
-    (wav.parent/'settings.json').write_text(json.dumps(dict(audio_route=route,yue_steps=yue_steps,code_source=source,lvw_refine=refine,label=label,family=family,version_of=version_of,retake=branch,hissyfilter=postfilter,song_title=song_title,save_mp3=save_mp3,lm_base=lm_base,dit=dit,options=opts,adapter=info,backend='pytorch',lm_backend='transformers',lm_dtype='float16',staged=True),indent=2,ensure_ascii=False,default=str),'utf8')
+    (wav.parent/'settings.json').write_text(json.dumps(dict(live_audio=live_audio,live_audio_effective=streaming,vulkan_fp16=vulkan_fp16,audio_memory_gib=memory_gib,audio_route=route,yue_steps=yue_steps,code_source=source,lvw_refine=refine,label=label,family=family,version_of=version_of,retake=branch,hissyfilter=postfilter,song_title=song_title,save_mp3=save_mp3,lm_base=lm_base,dit=dit,options=opts,adapter=info,backend='pytorch',lm_backend='cpp' if use_vulkan else 'transformers',lm_dtype='float16',staged=True),indent=2,ensure_ascii=False,default=str),'utf8')
 
     if scheduled:request.with_suffix('.done').write_text(str(wav.resolve()),'utf8')

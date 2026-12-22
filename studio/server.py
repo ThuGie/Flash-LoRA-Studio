@@ -3,7 +3,7 @@ import training_text as textfit
 from typing import Literal
 import json,sys,os,re,hashlib,time,threading,subprocess,shutil,uuid,psutil
 from fastapi import FastAPI,HTTPException,UploadFile
-from fastapi.responses import FileResponse,JSONResponse
+from fastapi.responses import FileResponse,JSONResponse,Response
 from pydantic import BaseModel,Field
 import soundfile as sf
 R=Path(__file__).resolve().parents[1]
@@ -13,7 +13,7 @@ from backend import captioner,paths
 import tempfile
 from starlette.background import BackgroundTask
 import lab,recipes,run_history
-import components,render_progress
+import components,render_progress,vulkan
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 lock=threading.RLock()
 D=R/'studio/library'
@@ -516,6 +516,7 @@ def control(n:str,action:str):
 def install_component(key:str,noncommercial:bool=False):
     with lock:
         check(key in components.TOOLS,'Unknown component')
+        check(key!='vulkan' or vulkan.supported(),'Vulkan FP16 requires a compatible Windows NVIDIA GPU and Vulkan driver.')
         check(key!='scores' or noncommercial,'Confirm non-commercial use for SheetSage2')
         idle()
         q=queue_state()
@@ -577,7 +578,7 @@ def status(n:str=''):
         stem_progress.append(dict(track=info['song']['name'],device=info['device'],model=info.get('method','demucs'),percent=int(matches[-1]) if matches else 0))
     job=render_job
     progress=render_progress.report(job[0],job[1],job[2].poll(),job[3],job[4]) if job else None
-    return dict(render_progress=progress,components=components.ready(),selected=n,dit_models=[p.parent.parent.name for p in J.glob('*/merged/ready.json')],queue=queue,presets=PRESETS,stem_progress=stem_progress,job=running,last=current,exit=proc.poll() if proc else None,paused=(w/'pause').exists() or (w/'dit/pause').exists(),gpu=gpu,ram=psutil.virtual_memory().percent,free=round(shutil.disk_usage(R).free/2**30,1),jobs=available,live_runs=live,config=cfg,datasets=[p.parent.name for p in D.glob('*/tracks.json')],tracks=len(read(tracksfile)) if n else 0,events=rows[-5000:],captioner=captioner.installed(),download=round(100*captioner.fetched_bytes()/captioner.total_bytes()),log=tail(R/'logs'/('analyzer.txt' if running.get('action')=='Analyzing' and proc is None else 'run.txt' if running.get('action')=='External run' or (not current and w==R) else 'studio.txt')))
+    return dict(vulkan_supported=vulkan.supported(),render_progress=progress,components=components.ready(),selected=n,dit_models=[p.parent.parent.name for p in J.glob('*/merged/ready.json')],queue=queue,presets=PRESETS,stem_progress=stem_progress,job=running,last=current,exit=proc.poll() if proc else None,paused=(w/'pause').exists() or (w/'dit/pause').exists(),gpu=gpu,ram=psutil.virtual_memory().percent,free=round(shutil.disk_usage(R).free/2**30,1),jobs=available,live_runs=live,config=cfg,datasets=[p.parent.name for p in D.glob('*/tracks.json')],tracks=len(read(tracksfile)) if n else 0,events=rows[-5000:],captioner=captioner.installed(),download=round(100*captioner.fetched_bytes()/captioner.total_bytes()),log=tail(R/'logs'/('analyzer.txt' if running.get('action')=='Analyzing' and proc is None else 'run.txt' if running.get('action')=='External run' or (not current and w==R) else 'studio.txt')))
 @app.get('/files')
 def inventory():
     records=[]
@@ -743,7 +744,39 @@ def extract_score(n:str='',i:int=-1,id:str=''):
         start('Scoring','Cover-'+key[:12],w)
         return dict(cached=False,**result)
 
+@app.get('/live-audio')
+def live_audio(request: str = '', offset: int = 0):
+    """Serve committed stereo float32 samples from the active render only."""
+    active_job = queue_state().get('running') or {}
+    job = active_job.get('request', '')
+    headers = {'Cache-Control': 'no-store'}
+    if active_job.get('action') != 'Generating' or not re.fullmatch(r'request-[0-9a-f]{32}\.json', job) or active().get('name') != Path(job).stem:
+        return JSONResponse({'status': 'idle'}, headers=headers)
+    settings = read(R/'logs'/job)
+    if not settings.get('live_audio'):
+        return JSONResponse({'status': 'idle'}, headers=headers)
+    if request and request != job:
+        return JSONResponse({'status': 'idle'}, headers=headers)
+    if (settings.get('audio_route') != 'flash' or settings.get('lm_base') != 'flash'
+        or settings.get('dit') == '@lvw' or settings.get('retake') or settings.get('code_source')):
+        return JSONResponse({'status': 'fallback', 'request': job}, headers=headers)
+    check(0 <= offset <= 600 * 48000, 'Invalid sample offset')
+    folder = R/'output/samples'/('studio-'+Path(job).stem[-10:])
+    sources = list(folder.glob('*/audio.f32'))
+    if len(sources) == 1 and request:
+        with sources[0].open('rb') as pcm:
+            pcm.seek(offset * 8)
+            chunk = pcm.read(48000 * 8)
+        chunk = chunk[:len(chunk)//8*8]
+        if chunk:
+            headers['X-Audio-Request'] = job
+            return Response(chunk, media_type='application/octet-stream', headers=headers)
+    return JSONResponse({'status': 'waiting', 'request': job}, headers=headers)
+
 class Render(BaseModel):
+    live_audio:bool=False
+    vulkan_fp16:bool=False
+    audio_memory_gib:float=Field(default=8.5,ge=4,le=24)
     audio_route:Literal['flash','both','yue2']='flash'
     yue_steps:Literal[8,12,16,24,32]=16
     lvw_refine:bool=False

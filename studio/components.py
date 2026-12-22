@@ -3,10 +3,10 @@ from pathlib import Path
 import hashlib, json, os, subprocess, sys, urllib.request
 ROOT=Path(__file__).resolve().parents[1]
 import flash_tools,king,variants
-import yue_render
+import yue_render,vulkan
 LVW_HEAD='models/lvw-correction/refine.safetensors'
 LVW_HASH='a01563fb564647b7f5eba1f2b045bbb672a87254fc95ef7947cd5149d4dacf20'
-TOOLS={'adam8':.4,'lvw_head':.001,'yue2':8.5,'luni':.27,'lvw':5.88,**dict.fromkeys(king.PINS,3.9),'ms2':.17,'hissyfilter':.001,'stems':1,'analysis':2.3,'scores':3}
+TOOLS={'vulkan':vulkan.SIZE_GIB,'adam8':.4,'lvw_head':.001,'yue2':8.5,'luni':.27,'lvw':5.88,**dict.fromkeys(king.PINS,3.9),'ms2':.17,'hissyfilter':.001,'stems':1,'analysis':2.3,'scores':3}
 STEM='models/roformer/model_bs_roformer_ep_317_sdr_12.9755'
 DEMUCS='models/demucs/torchaudio/models/hdemucs_high_trained.pt'
 MMS='models/analysis/checkpoints/model.pt'
@@ -24,7 +24,7 @@ def ready():
         pins=json.loads((SCORE/'installed.json').read_text('utf8'))
         scores=bool(pins) and matches(SCORE/'model/sheetsage2/model.safetensors',2708194940) and all((SCORE/key).is_file() for key in pins)
     except (OSError,ValueError):scores=False
-    return dict(adam8=(ROOT/'models/optimizer-runtime/checked').is_file(),lvw_head=matches(LVW_HEAD,2736) and hashlib.sha256((ROOT/LVW_HEAD).read_bytes()).hexdigest()==LVW_HASH,yue2=yue_render.ready(),luni=variants.ready("luni"),lvw=variants.ready("lvw"),stems=stems,analysis=analysis,scores=scores,**{k:flash_tools.installed(k) for k in flash_tools.PINS},**{k:king.ready(k) for k in king.PINS})
+    return dict(vulkan=vulkan.ready(),adam8=(ROOT/'models/optimizer-runtime/checked').is_file(),lvw_head=matches(LVW_HEAD,2736) and hashlib.sha256((ROOT/LVW_HEAD).read_bytes()).hexdigest()==LVW_HASH,yue2=yue_render.ready(),luni=variants.ready("luni"),lvw=variants.ready("lvw"),stems=stems,analysis=analysis,scores=scores,**{k:flash_tools.installed(k) for k in flash_tools.PINS},**{k:king.ready(k) for k in king.PINS})
 
 def fetch(name,path,url,digest,*,offset=0,total=0):
     def report(stage,n,limit):

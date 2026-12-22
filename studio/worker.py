@@ -16,7 +16,9 @@ def apply_filter(src,level):
         target=src.with_name(f'hissy-{level}.wav')
         execute('.venv','studio/flash_tools.py',str(src),str(target),str(level))
     return target
-if action=='Installing':execute('.venv','studio/components.py',n)
+if action=='Installing':
+    if n=='vulkan':execute('.infer','studio/vulkan.py')
+    else:execute('.venv','studio/components.py',n)
 elif action=='Updating':
     execute('.venv','studio/model_updates.py',n,where)
 elif action=='Scoring':execute('.venv','scripts/v4_scores.py',str(w))

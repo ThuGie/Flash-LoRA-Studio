@@ -6,6 +6,12 @@ This project currently publishes changes on [main](https://github.com/ThuGie/Fla
 
 [December 20](#2026-12-20) · [December 19](#2026-12-19) · [December 18](#2026-12-18) · [December 17](#2026-12-17) · [December 16](#2026-12-16)
 
+## 2026-12-22
+
+- Added optional Vulkan FP16 for the Flash LM, with local conversion that matches the Transformers loop-state table. The staged PyTorch DiT and decoder stay in use. Transformers remains the default.
+- Added live Flash preview with manual playback and a whole-song switch. Both modes retain the normal Library export.
+- Added browser defaults and per-song settings for the LM backend, live audio and audio worker VRAM budget.
+
 ## 2026-12-20
 
 ### Flash 0.3.2 and Studio workbench · [`311da4e`](https://github.com/ThuGie/Flash-LoRA-Studio/commit/311da4e6763467765f82e09af017acfc4cbaf3e6)
